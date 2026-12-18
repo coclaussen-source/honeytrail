@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>{% block title %}Dashboard{% endblock %} &lsaquo; {{ cfg.shop_name }} &#8212; WordPress</title>
+<link rel="stylesheet" href="{{ cfg.site_url }}/wp-admin/load-styles.php?c=0&amp;dir=ltr&amp;load%5Bchunk_0%5D=dashicons,admin-bar,common,forms,admin-menu,dashboard&amp;ver={{ cfg.wp_version }}">
+<style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;margin:0;background:#f0f0f1;color:#1d2327}
+#adminmenu{position:fixed;top:32px;bottom:0;width:160px;background:#1d2327;margin:0;padding:0;list-style:none}
+#adminmenu a{display:block;color:#f0f0f1;padding:8px 12px;text-decoration:none;font-size:14px}
+#wpadminbar{height:32px;background:#1d2327;color:#f0f0f1;font-size:13px;line-height:32px;padding:0 12px}
+#wpcontent{margin-left:160px;padding:20px}.wrap h1{font-weight:400;font-size:23px}
+table.widefat{background:#fff;border:1px solid #c3c4c7;border-collapse:collapse;width:100%}
+.widefat td,.widefat th{padding:8px 10px;text-align:left;font-size:13px;border-bottom:1px solid #f0f0f1}
+.button{background:#2271b1;color:#fff;padding:6px 12px;border-radius:3px;text-decoration:none;border:0}
+.notice{background:#fff;border-left:4px solid #d63638;padding:10px 12px;margin:10px 0}</style>
+</head>
+<body class="wp-admin wp-core-ui no-js">
+<div id="wpadminbar">{{ cfg.shop_name }} &nbsp; | &nbsp; Howdy, {{ user }}</div>
+<ul id="adminmenu">
+<li><a href="/wp-admin/">Dashboard</a></li><li><a href="/wp-admin/edit.php">Posts</a></li>
+<li><a href="/wp-admin/admin.php?page=wc-customers">WooCommerce</a></li><li><a href="/wp-admin/edit.php?post_type=product">Products</a></li>
+<li><a href="/wp-admin/plugin-install.php">Plugins</a></li><li><a href="/wp-admin/users.php">Users</a></li>
+<li><a href="/wp-admin/theme-editor.php">Appearance</a></li><li><a href="/wp-admin/options-general.php">Settings</a></li>
+</ul>
+<div id="wpcontent"><div class="wrap">{% block body %}{% endblock %}</div></div>
+</body></html>

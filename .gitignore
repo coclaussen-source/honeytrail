@@ -1,0 +1,10 @@
+var/
+.venv/
+__pycache__/
+*.pyc
+*.mmdb
+dashboard/stats.json
+.env
+.env.*
+*.pem
+*.key

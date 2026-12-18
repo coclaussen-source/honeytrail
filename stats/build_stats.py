@@ -1,0 +1,343 @@
+#!/usr/bin/env python3
+"""Turn raw honeypot logs into the public stats.json the dashboard reads.
+
+Runs every 10 minutes on the server (systemd timer). What it publishes is
+deliberately limited:
+  * no IP addresses, only country / city / network owner
+  * a path, username or password only if at least N different IPs sent it
+  * a password only if it is on the common list or one we planted
+  * every string cut short and stripped of control characters
+
+Usage:
+  python3 stats/build_stats.py --events var/events.jsonl --state var/state.sqlite3 \
+      --mail-dir var/mail-events --geoip-city GeoLite2-City.mmdb --geoip-asn GeoLite2-ASN.mmdb \
+      --out var/stats.json [--s3-out s3://bucket/stats/stats.json] [--mail-s3 s3://bucket/mail-events/]
+"""
+import argparse
+import glob
+import gzip
+import json
+import os
+import re
+import sys
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta, timezone
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from honeytrail.attack import TECHNIQUES  # noqa: E402
+from honeytrail.config import load as load_config  # noqa: E402
+from honeytrail.datagen import Store  # noqa: E402
+from honeytrail.state import State  # noqa: E402
+
+_CTRL = re.compile(r"[\x00-\x1f\x7f]")
+MIN_IPS_PATH = 3
+MIN_IPS_CRED = 5
+
+
+def safe(s, limit=120):
+    s = _CTRL.sub("", str(s or ""))
+    return s if len(s) <= limit else s[:limit] + "…"
+
+
+def parse_ts(s):
+    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
+def read_events(patterns):
+    for pattern in patterns:
+        for path in sorted(glob.glob(pattern)):
+            opener = gzip.open if path.endswith(".gz") else open
+            with opener(path, "rt", encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    try:
+                        yield json.loads(line)
+                    except ValueError:
+                        continue
+
+
+class Geo:
+    def __init__(self, city_path, asn_path):
+        self.city = self.asn = None
+        try:
+            import maxminddb
+            if city_path and os.path.exists(city_path):
+                self.city = maxminddb.open_database(city_path)
+            if asn_path and os.path.exists(asn_path):
+                self.asn = maxminddb.open_database(asn_path)
+        except ImportError:
+            pass
+        self.cache = {}
+
+    def lookup(self, ip):
+        if ip in self.cache:
+            return self.cache[ip]
+        out = {"country": "??", "country_name": "Unknown", "city": "", "lat": None, "lon": None,
+               "asn": None, "org": "Unknown"}
+        try:
+            if self.city:
+                r = self.city.get(ip) or {}
+                c = r.get("country") or r.get("registered_country") or {}
+                out["country"] = c.get("iso_code", "??")
+                out["country_name"] = (c.get("names") or {}).get("en", "Unknown")
+                out["city"] = ((r.get("city") or {}).get("names") or {}).get("en", "")
+                loc = r.get("location") or {}
+                if "latitude" in loc:
+                    # Round to ~10 km so a dot never points at a building.
+                    out["lat"], out["lon"] = round(loc["latitude"], 1), round(loc["longitude"], 1)
+            if self.asn:
+                r = self.asn.get(ip) or {}
+                out["asn"] = r.get("autonomous_system_number")
+                out["org"] = r.get("autonomous_system_organization", "Unknown")
+        except ValueError:
+            pass
+        self.cache[ip] = out
+        return out
+
+
+def sync_mail_from_s3(uri, local_dir):
+    """Copy new mail-event JSON files written by the SES Lambda into local_dir."""
+    import boto3
+    bucket, _, prefix = uri.removeprefix("s3://").partition("/")
+    s3 = boto3.client("s3")
+    os.makedirs(local_dir, exist_ok=True)
+    have = set(os.listdir(local_dir))
+    for page in s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix):
+        for obj in page.get("Contents", []):
+            name = obj["Key"].rsplit("/", 1)[-1]
+            if name and name not in have:
+                s3.download_file(bucket, obj["Key"], os.path.join(local_dir, name))
+
+
+def top(counter, ips_by_key, min_ips, n=10, label_fn=safe):
+    rows = []
+    for key, count in counter.most_common():
+        if len(ips_by_key[key]) < min_ips:
+            continue
+        rows.append({"label": label_fn(key), "n": count, "ips": len(ips_by_key[key])})
+        if len(rows) == n:
+            break
+    return rows
+
+
+def build(args, cfg):
+    now = datetime.now(timezone.utc)
+    launch = parse_ts(args.launch_at) if args.launch_at else None
+    geo = Geo(args.geoip_city, args.geoip_asn)
+
+    requests = 0
+    ips = set()
+    first_seen = None
+    hourly = Counter()
+    daily = Counter()
+    paths, path_ips = Counter(), defaultdict(set)
+    users, user_ips = Counter(), defaultdict(set)
+    pws, pw_ips, pw_plain = Counter(), defaultdict(set), {}
+    tech, tech_ips = Counter(), defaultdict(set)
+    countries, country_names = Counter(), {}
+    asns, asn_names = Counter(), {}
+    places = defaultdict(lambda: {"n": 0, "ips": set()})
+    loot_new, loot_kind, records_taken = 0, Counter(), 0
+    logins, login_ok = 0, 0
+    uploads, pingbacks = 0, 0
+    tracker_rows = []
+    dumps_state = {}
+    if args.state and os.path.exists(args.state):
+        dumps_state = State(args.state).all_dumps()
+
+    for e in read_events(args.events):
+        ev, ip = e.get("event"), e.get("ip")
+        ts = parse_ts(e["ts"]) if e.get("ts") else None
+        if ev == "http_request" and ip:
+            requests += 1
+            ips.add(ip)
+            if ts:
+                first_seen = ts if first_seen is None or ts < first_seen else first_seen
+                if now - ts <= timedelta(days=7):
+                    hourly[ts.strftime("%Y-%m-%dT%H:00Z")] += 1
+                daily[ts.strftime("%Y-%m-%d")] += 1
+            p = e.get("path") or "/"
+            paths[p] += 1
+            path_ips[p].add(ip)
+            for t in e.get("techniques") or []:
+                tech[t] += 1
+                tech_ips[t].add(ip)
+            g = geo.lookup(ip)
+            countries[g["country"]] += 1
+            country_names[g["country"]] = g["country_name"]
+            if g["asn"]:
+                asns[g["asn"]] += 1
+                asn_names[g["asn"]] = g["org"]
+            if g["lat"] is not None:
+                k = (g["lat"], g["lon"])
+                places[k]["n"] += 1
+                places[k]["ips"].add(ip)
+                places[k]["city"] = g["city"]
+                places[k]["country"] = g["country_name"]
+        elif ev == "login_attempt":
+            logins += 1
+            login_ok += 1 if e.get("success") else 0
+            u = (e.get("username") or "").strip()
+            if u:
+                users[u] += 1
+                user_ips[u].add(ip)
+            h = e.get("pw_hmac")
+            if h:
+                pws[h] += 1
+                pw_ips[h].add(ip)
+                if e.get("pw"):
+                    pw_plain[h] = e["pw"]
+        elif ev == "loot_issued":
+            loot_kind[e.get("kind")] += 1
+            if e.get("new_dump"):
+                loot_new += 1
+                records_taken += e.get("rows", 0) or 0
+        elif ev == "upload_attempt":
+            uploads += 1
+        elif ev == "pingback_attempt":
+            pingbacks += 1
+        elif ev == "tracker_hit":
+            row = {"ts": e.get("ts"), "tracker": e.get("tracker"), "confidence": e.get("confidence"),
+                   "source": safe(e.get("source"), 40)}
+            if ip:
+                row["seen_from"] = geo.lookup(ip)["country_name"]
+            d = dumps_state.get(e.get("dump_id"))
+            if d:
+                issued = datetime.fromtimestamp(d["ts"], timezone.utc)
+                row["issued_from"] = geo.lookup(d["ip"])["country_name"]
+                row["issued_path"] = safe(d["path"], 60)
+                if ts:
+                    row["hours_after_theft"] = round((ts - issued).total_seconds() / 3600, 1)
+            tracker_rows.append(row)
+
+    mail = build_mail(args, cfg, dumps_state, geo)
+    tracker_rows.extend(mail.pop("_tracker_rows"))
+    tracker_rows.sort(key=lambda r: r.get("ts") or "", reverse=True)
+
+    start = launch or first_seen
+    first_attack_min = None
+    if launch and first_seen:
+        first_attack_min = round((first_seen - launch).total_seconds() / 60, 1)
+
+    hours = []
+    if hourly:
+        end = now.replace(minute=0, second=0, microsecond=0)
+        for i in range(167, -1, -1):
+            k = (end - timedelta(hours=i)).strftime("%Y-%m-%dT%H:00Z")
+            hours.append({"t": k, "n": hourly.get(k, 0)})
+
+    return {
+        "generated_at": now.isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "launch_at": start.isoformat(timespec="seconds").replace("+00:00", "Z") if start else None,
+        "shop_name": cfg.shop_name,
+        "totals": {
+            "requests": requests, "unique_ips": len(ips), "countries": len([c for c in countries if c != "??"]),
+            "login_attempts": logins, "fake_logins_succeeded": login_ok, "downloads": loot_new,
+            "fake_records_taken": records_taken, "upload_attempts": uploads, "pingback_attempts": pingbacks,
+            "tracker_hits": len(tracker_rows),
+            "tracker_hits_high": len([r for r in tracker_rows if r.get("confidence") == "high"]),
+            "minutes_to_first_request": first_attack_min,
+        },
+        "hourly": hours,
+        "daily": [{"d": d, "n": daily[d]} for d in sorted(daily)],
+        "top_paths": top(paths, path_ips, MIN_IPS_PATH),
+        "top_usernames": top(users, user_ips, MIN_IPS_CRED),
+        "top_passwords": [r for r in top(pws, pw_ips, MIN_IPS_CRED, n=50, label_fn=lambda h: pw_plain.get(h, ""))
+                          if r["label"]][:10],
+        "techniques": [{"id": t, "name": TECHNIQUES.get(t, t), "n": n, "ips": len(tech_ips[t])}
+                       for t, n in tech.most_common()],
+        "countries": [{"code": c, "name": safe(country_names.get(c, c), 60), "n": n} for c, n in countries.most_common(12)],
+        "networks": [{"asn": a, "org": safe(asn_names.get(a), 60), "n": n} for a, n in asns.most_common(10)],
+        "map": sorted([{"lat": k[0], "lon": k[1], "n": v["n"], "ips": len(v["ips"]), "city": safe(v.get("city"), 60),
+                        "country": safe(v.get("country"), 60)} for k, v in places.items()],
+                      key=lambda r: -r["n"])[:400],
+        "loot_by_kind": dict(loot_kind),
+        "trackers": {
+            "by_type": dict(Counter(r["tracker"] for r in tracker_rows)),
+            "recent": tracker_rows[:50],
+        },
+        "mail": mail,
+        "method": {
+            "min_ips_to_publish_path": MIN_IPS_PATH,
+            "min_ips_to_publish_credential": MIN_IPS_CRED,
+            "customers": cfg.customers, "control_addresses": cfg.control_addresses,
+            "markers_per_download": cfg.markers_per_dump,
+        },
+    }
+
+
+def build_mail(args, cfg, dumps_state, geo):
+    """Classify every email that reached a trap domain, against the control group."""
+    out = {"received": 0, "by_kind": Counter(), "_tracker_rows": []}
+    if not args.mail_dir or not os.path.isdir(args.mail_dir):
+        out["by_kind"] = {}
+        out["rate_per_address"] = None
+        return out
+    store = Store(cfg)
+    marker_lookup = State(args.state).marker_map() if args.state and os.path.exists(args.state) else {}
+    hit_addresses = defaultdict(set)
+    for name in sorted(os.listdir(args.mail_dir)):
+        try:
+            m = json.load(open(os.path.join(args.mail_dir, name), encoding="utf-8"))
+        except (ValueError, OSError):
+            continue
+        out["received"] += 1
+        for rcpt in m.get("recipients", []):
+            kind, detail = store.classify_email(rcpt, marker_lookup)
+            if kind == "foreign":
+                continue
+            out["by_kind"][kind] += 1
+            hit_addresses[kind].add(rcpt.lower())
+            if kind in ("stable", "marker"):
+                row = {"ts": m.get("received_at"), "tracker": f"email_to_{kind}_address",
+                       "confidence": "high" if kind == "marker" else "medium", "source": "email"}
+                d = dumps_state.get(detail) if kind == "marker" else None
+                if d:
+                    issued = datetime.fromtimestamp(d["ts"], timezone.utc)
+                    row["issued_from"] = geo.lookup(d["ip"])["country_name"]
+                    row["issued_path"] = safe(d["path"], 60)
+                    if m.get("received_at"):
+                        row["hours_after_theft"] = round(
+                            (parse_ts(m["received_at"]) - issued).total_seconds() / 3600, 1)
+                out["_tracker_rows"].append(row)
+    stable_rate = len(hit_addresses["stable"]) / max(cfg.customers, 1)
+    control_rate = len(hit_addresses["control"]) / max(cfg.control_addresses, 1)
+    out["by_kind"] = dict(out["by_kind"])
+    out["addresses_hit"] = {k: len(v) for k, v in hit_addresses.items()}
+    out["rate_per_address"] = {
+        "published": round(stable_rate, 5), "control": round(control_rate, 5),
+        # How many times more often a published address gets mail than one never published.
+        "lift": round(stable_rate / control_rate, 2) if control_rate else None,
+    }
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--events", nargs="+", default=["var/events.jsonl"])
+    ap.add_argument("--state", default="var/state.sqlite3")
+    ap.add_argument("--mail-dir", default="var/mail-events")
+    ap.add_argument("--mail-s3", default=None)
+    ap.add_argument("--geoip-city", default=None)
+    ap.add_argument("--geoip-asn", default=None)
+    ap.add_argument("--launch-at", default=os.environ.get("HT_LAUNCH_AT"))
+    ap.add_argument("--out", default="var/stats.json")
+    ap.add_argument("--s3-out", default=None)
+    args = ap.parse_args()
+    cfg = load_config()
+    if args.mail_s3:
+        sync_mail_from_s3(args.mail_s3, args.mail_dir)
+    stats = build(args, cfg)
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    tmp = args.out + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(stats, f, ensure_ascii=False, separators=(",", ":"))
+    os.replace(tmp, args.out)
+    if args.s3_out:
+        import boto3
+        bucket, _, key = args.s3_out.removeprefix("s3://").partition("/")
+        boto3.client("s3").upload_file(args.out, bucket, key, ExtraArgs={"ContentType": "application/json"})
+    print(f"wrote {args.out}: {stats['totals']}")
+
+
+if __name__ == "__main__":
+    main()

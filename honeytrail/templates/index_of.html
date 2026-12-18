@@ -1,0 +1,8 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 3.2 Final//EN">
+<html><head><title>Index of {{ path.rstrip('/') }}</title></head>
+<body>
+<h1>Index of {{ path.rstrip('/') }}</h1>
+<pre>      Name                                    Last modified      Size  Description<hr>      <a href="../">Parent Directory</a>                                             -
+{% for name, mod, size in entries %}      <a href="{{ name }}">{{ name }}</a>{{ " " * (40 - name|length) }}{{ mod }}  {{ size }}
+{% endfor %}<hr></pre>
+</body></html>

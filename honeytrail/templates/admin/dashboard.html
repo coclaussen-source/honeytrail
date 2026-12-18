@@ -1,0 +1,9 @@
+{% extends "admin/_layout.html" %}
+{% block body %}
+<h1>Dashboard</h1>
+<div class="notice"><p>WordPress 6.8.3 is available! <a href="/wp-admin/update-core.php">Please update now</a>.</p></div>
+<div class="notice"><p>3 plugins have updates available.</p></div>
+<table class="widefat"><tr><th>At a Glance</th></tr>
+<tr><td>{{ total }} customers &middot; 1,284 orders this year &middot; WooCommerce 8.2.1</td></tr>
+<tr><td><a href="/wp-admin/admin.php?page=wc-customers">View customers</a></td></tr></table>
+{% endblock %}

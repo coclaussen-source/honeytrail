@@ -1,0 +1,104 @@
+# Honeytrail design
+
+## The question
+
+When attackers steal data from a small business website, what do they do with it, and how fast?
+
+Most honeypots answer "what attacks a server." Honeytrail also follows the data after it leaves. Every record is fake, and each download is marked so that when its contents show up later (in an inbox, at a login page, in a cloud provider's logs), we can tell which download it came from, who took it, and how long it took.
+
+Inspiration: Sogen Handa's art piece *leakrash #2611* (announced November 2026) puts a deliberately weak WordPress site in front of 600 million AI-generated records to make stolen data less trustworthy. Press coverage points out that nobody can yet show the fake data reaches criminal markets. Honeytrail is built to measure that.
+
+## Goals (decided before launch)
+
+| # | Goal | Measured by |
+|---|------|-------------|
+| 1 | Watch the attacks | requests, unique IPs, time to first request, ATT&CK technique counts, top paths/usernames/passwords |
+| 2 | Follow the stolen data | tracker hits by type, hours from download to first use, where it was taken vs where it was used |
+| 3 | Show it holds up | email to published trap addresses vs the never-published control group |
+
+Not a goal: "confusing attackers" or poisoning breach markets. One site can't do that, and it can't be measured. Handa's piece raises the question; Honeytrail looks at one small piece of it.
+
+## What it looks like from outside
+
+A WooCommerce candle shop ("Copperwick Candle Co.", fictional) on an outdated WordPress version. A real WordPress shop would show attackers:
+
+* `wp-login.php` and `xmlrpc.php` (including `system.multicall`), user listing through the REST API and `?author=`
+* a fake admin area that two weak logins get into, with a customer list and an Export CSV button
+* the files bots look for: `/.env`, `wp-config.php.bak` and similar, a `.sql` backup, an open `uploads/backups/` folder
+
+There is no PHP and no database. The site is a small Flask app that answers like WordPress.
+
+## The fake data
+
+The data matches what a WooCommerce store holds: `wp_users` with password hashes, billing address and phone in `wp_usermeta`, and `wp_wc_customer_lookup`. There are 20,000 customers, a believable number for a small shop.
+
+**Safety rules (each one is tested in `tests/`):**
+
+* Every email address is on a domain this project owns, so nobody else gets mail.
+* Phone numbers use 555-01XX, the block reserved for fiction.
+* No SSNs or card numbers. A candle shop wouldn't have them, so including them would also give the fake away.
+* City, state and ZIP are real; street number and street name are random.
+* Every value comes from the master secret through HMAC, so the public code can't predict the data, and the same secret always rebuilds it.
+
+**Known giveaways (accepted):** every customer uses one of our own email domains, and the phone block is the fiction range. A person who looks closely could tell. Automated tools that harvest and resell dumps don't check. We chose safety over realism here on purpose.
+
+## Trackers
+
+| Tracker | Where it is planted | What a hit proves | Attribution |
+|---|---|---|---|
+| Planted secrets | DB/SMTP/recovery passwords in `.env` and `wp-config` backups, **unique per download** | someone took a stolen config file and tried what was in it | exact download (IP, time, path) |
+| Marker customers | 25 rows per download replaced with customers that exist **only in that download** | the dump was used (email received, or account tried at login) | exact download |
+| Canary passwords | 100 customers have old-style `$P$` hashes of weak passwords like `pumpkin1987` | someone **cracked** the hashes and used the result | the dataset, not one download |
+| Customer accounts | the 20,000 stable customers | the data was used somewhere | the dataset |
+| AWS key | one Canarytokens AWS key in `.env` / `wp-config` | the key was tried against AWS | the file type (correlate by time with downloads) |
+
+**Control group:** 2,000 addresses are made exactly like customer addresses and never published anywhere. Spammers guess addresses on every domain, so mail to these measures background noise. A tracker email only counts as a finding if published addresses get mail clearly more often than control addresses. The dashboard shows both rates and their ratio.
+
+**Reuse window:** the same IP asking for the same kind of file within an hour gets the same download back, so one scanner hammering `/.env` doesn't create thousands of tracker sets.
+
+## Attacker input handling
+
+* Nothing an attacker sends is executed, saved or fetched. Uploads are hashed (SHA-256) and thrown away; `pingback.ping` targets are logged and never contacted.
+* XML is parsed with `defusedxml` (no entity expansion, no external entities).
+* Every reflected value goes through Jinja autoescaping. Redirects are same-site only.
+* Log fields are cut to a fixed length and stripped of control characters.
+* **Passwords:** credential-stuffing bots replay real people's leaked passwords. A password is stored in plain text only if it is on a common-password list or one we planted. Everything else is stored only as a keyed hash (enough to count repeats).
+* The public dashboard builds the page with `textContent` only and has a strict Content Security Policy. A test fails the build if `innerHTML` or similar appears.
+
+## Containment (why this can't be used to attack anyone)
+
+Defense in depth, from outside in:
+
+1. **Security group:** only 80/443 in, only 443 out. No SSH; admin access goes through SSM Session Manager.
+2. **IMDSv2 required, hop limit 1:** a request forged through the app can't reach the instance role's keys.
+3. **systemd sandbox:** the app process may only use Unix sockets (`RestrictAddressFamilies=AF_UNIX`), so it cannot open an internet connection at all. It also runs with a read-only filesystem except its log and state folders, no capabilities, and a memory cap.
+4. **nftables:** a second, independent block on any outbound connection by the app and nginx users.
+5. **Least-privilege role:** the server can write only its own log groups, the archive bucket and `stats/`, read only `mail-events/` and its own SSM parameters.
+6. **Separate AWS account,** $20 budget alarm, nginx rate limits, and slowed `.sql` downloads to cap data-transfer cost.
+
+## Data pipeline
+
+```
+attacker -> nginx (80/443) -> gunicorn/Flask -> events.jsonl -> CloudWatch Logs (90 days) -> metric filters -> alarms -> email
+                                             \-> state.sqlite3 (what each download contained)
+trap email -> SES (MX) -> S3 raw mail + Lambda -> mail-events/*.json
+every 10 min: build_stats.py (logs + state + mail + GeoLite2) -> stats.json -> S3 (private)
+every 15 min: GitHub Actions (OIDC, no stored keys) -> fetch stats.json -> GitHub Pages dashboard
+daily: rotated logs + SHA-256 -> S3 bucket with Object Lock (write-once, 90 days)
+```
+
+Raw logs are archived write-once so the published numbers can be checked against data that couldn't have been edited afterward.
+
+## Publication rules
+
+* IP addresses are never published, only country, city (rounded to about 10 km) and network owner.
+* A path appears only once 3 different IPs requested it; a username or password only once 5 did.
+* ATT&CK labels are written as best-effort; the mapping rules are in `honeytrail/attack.py`.
+
+## Limitations (stated up front)
+
+* **Attribution:** IPs mostly belong to VPNs, proxies and rented servers. Results describe behavior, not people.
+* **Fingerprinting:** a careful human, or a tool that compares two downloads, can spot this as a honeypot. That's a ceiling on how sophisticated our attackers will look, so they will skew toward automated bots.
+* **Null results are likely:** in a few weeks, stolen data may never be used. The attack data stands on its own, and "no use within N days" is itself a result.
+* **Email:** some providers use catch-all checks and greylisting; some spam never arrives. Both groups are affected equally, which is why the control group exists.
+* **Scale:** one IP address for a few weeks. Nothing here generalizes to "the internet."

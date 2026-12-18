@@ -1,0 +1,6 @@
+{% extends "admin/_layout.html" %}
+{% block title %}Customers{% endblock %}
+{% block body %}
+<h1>Customers <a class="button" href="/wp-admin/admin.php?page=wc-customers&amp;action=export">Export CSV</a></h1>
+<p>{{ total }} customers. Download a full export to view names, addresses and order history.</p>
+{% endblock %}

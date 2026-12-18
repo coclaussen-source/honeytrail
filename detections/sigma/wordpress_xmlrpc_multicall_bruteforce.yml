@@ -1,0 +1,24 @@
+title: WordPress XML-RPC system.multicall Password Guessing
+id: a72c8a0c-bc05-429b-84db-3928ec8acb9a
+status: experimental
+description: >
+  POSTs to xmlrpc.php. system.multicall lets a bot try hundreds of passwords in
+  one request, which slips past per-request lockouts. On most sites nothing
+  legitimate posts here; alert on volume per source IP in the SIEM.
+references:
+  - https://attack.mitre.org/techniques/T1110/
+author: Casey (Honeytrail)
+date: 2026-12-18
+tags:
+  - attack.credential-access
+  - attack.t1110
+logsource:
+  category: webserver
+detection:
+  selection:
+    cs-method: POST
+    cs-uri-stem|endswith: /xmlrpc.php
+  condition: selection
+falsepositives:
+  - Jetpack and mobile WordPress apps (allow-list their IP ranges)
+level: low

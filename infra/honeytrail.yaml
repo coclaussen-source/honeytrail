@@ -1,0 +1,522 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Honeytrail - a fake WordPress shop that logs attacks and tracks stolen fake data.
+  Deploy in us-east-1 (Amazon SES email receiving is only offered in some regions).
+
+Parameters:
+  GitHubRepo:
+    Type: String
+    Default: coclaussen-source/honeytrail
+    Description: owner/repo that GitHub Actions deploys from
+  AlertEmail:
+    Type: String
+    Description: Where alarms and budget warnings go
+  TrapDomain:
+    Type: String
+    Description: The domain you bought for trap email addresses (e.g. lakeshoremail.net)
+  InstanceType:
+    Type: String
+    Default: t4g.nano
+    AllowedValues: [t4g.nano, t4g.micro, t4g.small]
+  MonthlyBudgetUSD:
+    Type: Number
+    Default: 20
+  CreateGitHubOIDCProvider:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: Set to false if this AWS account already has the GitHub OIDC provider
+  LatestAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
+
+Conditions:
+  MakeOIDC: !Equals [!Ref CreateGitHubOIDCProvider, "true"]
+
+Resources:
+  # ------------------------------------------------------------------ network
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.42.0.0/24
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags: [{Key: Name, Value: honeytrail}]
+  Igw:
+    Type: AWS::EC2::InternetGateway
+  IgwAttach:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties: {VpcId: !Ref Vpc, InternetGatewayId: !Ref Igw}
+  Subnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.42.0.0/26
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      MapPublicIpOnLaunch: false
+  RouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties: {VpcId: !Ref Vpc}
+  DefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: IgwAttach
+    Properties: {RouteTableId: !Ref RouteTable, DestinationCidrBlock: 0.0.0.0/0, GatewayId: !Ref Igw}
+  SubnetRoute:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {SubnetId: !Ref Subnet, RouteTableId: !Ref RouteTable}
+  # Free gateway endpoint: S3 traffic stays on the AWS network.
+  S3Endpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref Vpc
+      ServiceName: !Sub com.amazonaws.${AWS::Region}.s3
+      VpcEndpointType: Gateway
+      RouteTableIds: [!Ref RouteTable]
+
+  # Only web ports in; only HTTPS out. No SSH: admin access is SSM Session Manager.
+  # (DNS, time sync and instance metadata are not filtered by security groups.)
+  WebSG:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Honeytrail web ports in, HTTPS out only
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0}
+        - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0}
+      SecurityGroupEgress:
+        - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: "AWS APIs, OS and pip updates"}
+
+  FlowLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: {LogGroupName: /honeytrail/vpc-flow, RetentionInDays: 30}
+  FlowLogRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: vpc-flow-logs.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition: {StringEquals: {"aws:SourceAccount": !Ref "AWS::AccountId"}}
+      Policies:
+        - PolicyName: write-flow-logs
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogStreams]
+                Resource: !GetAtt FlowLogGroup.Arn
+  FlowLog:
+    Type: AWS::EC2::FlowLog
+    Properties:
+      ResourceId: !Ref Vpc
+      ResourceType: VPC
+      TrafficType: ALL
+      LogDestinationType: cloud-watch-logs
+      LogGroupName: !Ref FlowLogGroup
+      DeliverLogsPermissionArn: !GetAtt FlowLogRole.Arn
+      MaxAggregationInterval: 600
+
+  # ------------------------------------------------------------------ logs and alarms
+  EventsLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: {LogGroupName: /honeytrail/events, RetentionInDays: 90}
+  NginxLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: {LogGroupName: /honeytrail/nginx, RetentionInDays: 30}
+
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: honeytrail-alerts
+      Subscription: [{Protocol: email, Endpoint: !Ref AlertEmail}]
+
+  LootMetric:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref EventsLogGroup
+      FilterPattern: '{ $.event = "loot_issued" && $.new_dump IS TRUE }'
+      MetricTransformations: [{MetricNamespace: Honeytrail, MetricName: NewDownloads, MetricValue: "1", DefaultValue: 0}]
+  TrackerMetric:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref EventsLogGroup
+      FilterPattern: '{ $.event = "tracker_hit" && $.confidence = "high" }'
+      MetricTransformations: [{MetricNamespace: Honeytrail, MetricName: TrackerHitsHigh, MetricValue: "1", DefaultValue: 0}]
+  LoginMetric:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref EventsLogGroup
+      FilterPattern: '{ $.event = "login_success" }'
+      MetricTransformations: [{MetricNamespace: Honeytrail, MetricName: FakeLogins, MetricValue: "1", DefaultValue: 0}]
+  RequestMetric:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref EventsLogGroup
+      FilterPattern: '{ $.event = "http_request" }'
+      MetricTransformations: [{MetricNamespace: Honeytrail, MetricName: Requests, MetricValue: "1", DefaultValue: 0}]
+
+  TrackerAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: honeytrail-tracker-hit
+      AlarmDescription: Planted data was used somewhere (high confidence)
+      Namespace: Honeytrail
+      MetricName: TrackerHitsHigh
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+  LootAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: honeytrail-download-burst
+      AlarmDescription: Ten or more new downloads of fake data in an hour
+      Namespace: Honeytrail
+      MetricName: NewDownloads
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 10
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+  TrafficSpikeAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: honeytrail-traffic-spike
+      AlarmDescription: More than 20,000 requests in an hour (new botnet, or cost risk)
+      Namespace: Honeytrail
+      MetricName: Requests
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 20000
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+  # A honeypot that quietly stops logging ruins the results, so silence is an alarm too.
+  SilenceAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: honeytrail-no-traffic
+      AlarmDescription: No requests logged for 2 hours - the honeypot or its logging is down
+      Namespace: Honeytrail
+      MetricName: Requests
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref AlertTopic]
+
+  Budget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: honeytrail-monthly
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: {Amount: !Ref MonthlyBudgetUSD, Unit: USD}
+      NotificationsWithSubscribers:
+        - Notification: {NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 50}
+          Subscribers: [{SubscriptionType: EMAIL, Address: !Ref AlertEmail}]
+        - Notification: {NotificationType: FORECASTED, ComparisonOperator: GREATER_THAN, Threshold: 100}
+          Subscribers: [{SubscriptionType: EMAIL, Address: !Ref AlertEmail}]
+
+  # ------------------------------------------------------------------ storage
+  DataBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub honeytrail-data-${AWS::AccountId}-${AWS::Region}
+      PublicAccessBlockConfiguration:
+        {BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true}
+      BucketEncryption:
+        ServerSideEncryptionConfiguration: [{ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}}]
+      OwnershipControls: {Rules: [{ObjectOwnership: BucketOwnerEnforced}]}
+      LifecycleConfiguration:
+        Rules:
+          - {Id: expire-raw-mail, Status: Enabled, Prefix: mail/, ExpirationInDays: 365}
+  DataBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref DataBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: SesWritesRawMail
+            Effect: Allow
+            Principal: {Service: ses.amazonaws.com}
+            Action: s3:PutObject
+            Resource: !Sub ${DataBucket.Arn}/mail/*
+            Condition: {StringEquals: {"aws:SourceAccount": !Ref "AWS::AccountId"}}
+          - Sid: TlsOnly
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource: [!GetAtt DataBucket.Arn, !Sub "${DataBucket.Arn}/*"]
+            Condition: {Bool: {"aws:SecureTransport": "false"}}
+
+  # Write-once archive of raw logs. Governance mode: nothing can change or delete
+  # an object for 90 days unless you deliberately use the bypass permission.
+  ArchiveBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub honeytrail-archive-${AWS::AccountId}-${AWS::Region}
+      ObjectLockEnabled: true
+      VersioningConfiguration: {Status: Enabled}
+      ObjectLockConfiguration:
+        ObjectLockEnabled: Enabled
+        Rule: {DefaultRetention: {Mode: GOVERNANCE, Days: 90}}
+      PublicAccessBlockConfiguration:
+        {BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true}
+      BucketEncryption:
+        ServerSideEncryptionConfiguration: [{ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}}]
+      OwnershipControls: {Rules: [{ObjectOwnership: BucketOwnerEnforced}]}
+      LifecycleConfiguration:
+        Rules:
+          - {Id: expire-after-a-year, Status: Enabled, ExpirationInDays: 365, NoncurrentVersionExpiration: {NoncurrentDays: 30}}
+
+  # ------------------------------------------------------------------ trap email
+  TrapDomainIdentity:
+    Type: AWS::SES::EmailIdentity
+    Properties:
+      EmailIdentity: !Ref TrapDomain
+      DkimSigningAttributes: {NextSigningKeyLength: RSA_2048_BIT}
+
+  MailParserRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: sts:AssumeRole}]
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole]
+      Policies:
+        - PolicyName: write-mail-events
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub arn:aws:s3:::honeytrail-data-${AWS::AccountId}-${AWS::Region}/mail-events/*
+  # SES hands this function the parsed envelope (recipients, verdicts, headers).
+  # It writes one small JSON record per email; the server classifies them.
+  MailParser:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: honeytrail-mail-parser
+      Runtime: python3.12
+      Handler: index.handler
+      Timeout: 10
+      MemorySize: 128
+      Role: !GetAtt MailParserRole.Arn
+      Environment: {Variables: {BUCKET: !Sub "honeytrail-data-${AWS::AccountId}-${AWS::Region}"}}
+      Code:
+        ZipFile: |
+          import json, os, re, boto3
+          s3 = boto3.client("s3")
+          def cut(v, n=200):
+              return (v or "")[:n]
+          def handler(event, context):
+              for rec in event.get("Records", []):
+                  mail, rcpt = rec["ses"]["mail"], rec["ses"]["receipt"]
+                  h = mail.get("commonHeaders", {})
+                  received = [x["value"] for x in mail.get("headers", []) if x["name"].lower() == "received"]
+                  ip = None
+                  for line in received:
+                      m = re.search(r"\[(\d{1,3}(?:\.\d{1,3}){3}|[0-9a-fA-F:]{3,})\]", line)
+                      if m:
+                          ip = m.group(1)
+                          break
+                  out = {
+                      "received_at": mail["timestamp"], "message_id": mail["messageId"],
+                      "recipients": rcpt.get("recipients", [])[:50],
+                      "from": cut((h.get("from") or [""])[0]), "subject": cut(h.get("subject")),
+                      "return_path": cut(mail.get("source")), "sender_ip": ip,
+                      "spam": rcpt.get("spamVerdict", {}).get("status"),
+                      "virus": rcpt.get("virusVerdict", {}).get("status"),
+                      "spf": rcpt.get("spfVerdict", {}).get("status"),
+                      "dkim": rcpt.get("dkimVerdict", {}).get("status"),
+                  }
+                  key = "mail-events/" + re.sub(r"[^A-Za-z0-9_-]", "_", mail["messageId"]) + ".json"
+                  s3.put_object(Bucket=os.environ["BUCKET"], Key=key, Body=json.dumps(out).encode(),
+                                ContentType="application/json")
+                  print(json.dumps({"event": "mail_received", **out}))
+  MailParserPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref MailParser
+      Action: lambda:InvokeFunction
+      Principal: ses.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+
+  ReceiptRuleSet:
+    Type: AWS::SES::ReceiptRuleSet
+    Properties: {RuleSetName: honeytrail}
+  ReceiptRule:
+    Type: AWS::SES::ReceiptRule
+    DependsOn: [DataBucketPolicy, MailParserPermission]
+    Properties:
+      RuleSetName: !Ref ReceiptRuleSet
+      Rule:
+        Name: trap-domain
+        Enabled: true
+        ScanEnabled: true
+        Recipients: [!Ref TrapDomain]
+        Actions:
+          - S3Action: {BucketName: !Ref DataBucket, ObjectKeyPrefix: mail/}
+          - LambdaAction: {FunctionArn: !GetAtt MailParser.Arn, InvocationType: Event}
+
+  # ------------------------------------------------------------------ server
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{Effect: Allow, Principal: {Service: ec2.amazonaws.com}, Action: sts:AssumeRole}]
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore]
+      Policies:
+        - PolicyName: honeytrail-least-privilege
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ShipLogs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogStreams]
+                Resource: [!GetAtt EventsLogGroup.Arn, !GetAtt NginxLogGroup.Arn,
+                           !Sub "${EventsLogGroup.Arn}:*", !Sub "${NginxLogGroup.Arn}:*"]
+              - Sid: ArchiveLogs
+                Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub ${ArchiveBucket.Arn}/*
+              - Sid: PublishStats
+                Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub ${DataBucket.Arn}/stats/*
+              - Sid: ReadMailEvents
+                Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub ${DataBucket.Arn}/mail-events/*
+              - Sid: ListMailEvents
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt DataBucket.Arn
+                Condition: {StringLike: {"s3:prefix": ["mail-events/*"]}}
+              - Sid: ReadOwnSettings
+                Effect: Allow
+                Action: [ssm:GetParameter, ssm:GetParameters, ssm:GetParametersByPath]
+                Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/honeytrail/*
+              - Sid: DecryptOwnSettings
+                Effect: Allow
+                Action: kms:Decrypt
+                Resource: "*"
+                Condition: {StringEquals: {"kms:ViaService": !Sub "ssm.${AWS::Region}.amazonaws.com"}}
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties: {Roles: [!Ref InstanceRole]}
+
+  LaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateData:
+        ImageId: !Ref LatestAmiId
+        InstanceType: !Ref InstanceType
+        IamInstanceProfile: {Arn: !GetAtt InstanceProfile.Arn}
+        SecurityGroupIds: [!Ref WebSG]
+        # IMDSv2 only, one hop: a request forged through the web app can't reach the role's keys.
+        MetadataOptions: {HttpTokens: required, HttpPutResponseHopLimit: 1, HttpEndpoint: enabled}
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs: {VolumeSize: 8, VolumeType: gp3, Encrypted: true, DeleteOnTermination: true}
+        TagSpecifications:
+          - ResourceType: instance
+            Tags: [{Key: Name, Value: honeytrail}]
+        UserData:
+          Fn::Base64: !Sub |
+            #!/bin/bash
+            set -euxo pipefail
+            dnf install -y git
+            git clone --depth 1 https://github.com/${GitHubRepo}.git /opt/honeytrail
+            export HT_REGION=${AWS::Region} HT_DATA_BUCKET=${DataBucket} HT_ARCHIVE_BUCKET=${ArchiveBucket}
+            bash /opt/honeytrail/deploy/bootstrap.sh 2>&1 | tee /var/log/honeytrail-bootstrap.log
+  Instance:
+    Type: AWS::EC2::Instance
+    DependsOn: [IgwAttach, EventsLogGroup, NginxLogGroup]
+    Properties:
+      LaunchTemplate: {LaunchTemplateId: !Ref LaunchTemplate, Version: !GetAtt LaunchTemplate.LatestVersionNumber}
+      SubnetId: !Ref Subnet
+  ElasticIp:
+    Type: AWS::EC2::EIP
+    DependsOn: IgwAttach
+    Properties: {Domain: vpc, InstanceId: !Ref Instance}
+
+  # ------------------------------------------------------------------ GitHub Actions (no stored keys)
+  GitHubOIDC:
+    Type: AWS::IAM::OIDCProvider
+    Condition: MakeOIDC
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+      ThumbprintList: [6938fd4d98bab03faadb97b34396831e3780aea1]
+  GitHubRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: honeytrail-github-actions
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - MakeOIDC
+                - !Ref GitHubOIDC
+                - !Sub arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals: {"token.actions.githubusercontent.com:aud": sts.amazonaws.com}
+              StringLike: {"token.actions.githubusercontent.com:sub": !Sub "repo:${GitHubRepo}:ref:refs/heads/main"}
+      Policies:
+        - PolicyName: deploy-and-read-stats
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: RunUpdateScript
+                Effect: Allow
+                Action: ssm:SendCommand
+                Resource:
+                  - !Sub arn:aws:ssm:${AWS::Region}::document/AWS-RunShellScript
+                  - !Sub arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Instance}
+              - Sid: CheckCommand
+                Effect: Allow
+                Action: [ssm:GetCommandInvocation, ssm:ListCommandInvocations]
+                Resource: "*"
+              - Sid: ReadPublicStats
+                Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub ${DataBucket.Arn}/stats/stats.json
+
+Outputs:
+  PublicIp:
+    Value: !Ref ElasticIp
+    Description: The honeypot's address. Put it in /honeytrail/site_url as http://<this IP>
+  InstanceId:
+    Value: !Ref Instance
+    Description: GitHub repo variable INSTANCE_ID
+  DataBucketName:
+    Value: !Ref DataBucket
+    Description: GitHub repo variable DATA_BUCKET
+  GitHubRoleArn:
+    Value: !GetAtt GitHubRole.Arn
+    Description: GitHub repo variable AWS_ROLE_ARN
+  MxRecord:
+    Value: !Sub "10 inbound-smtp.${AWS::Region}.amazonaws.com"
+    Description: Add this MX record for the trap domain at your DNS provider

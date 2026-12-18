@@ -1,0 +1,40 @@
+[Unit]
+Description=Honeytrail fake WordPress site
+After=network.target
+
+[Service]
+User=honeytrail
+Group=honeytrail
+EnvironmentFile=/etc/honeytrail/env
+WorkingDirectory=/opt/honeytrail
+RuntimeDirectory=honeytrail
+RuntimeDirectoryMode=0750
+ExecStart=/opt/honeytrail/.venv/bin/gunicorn --preload --workers 2 --timeout 30 --no-control-socket \
+  --bind unix:/run/honeytrail/gunicorn.sock --umask 007 "honeytrail.app:create_app()"
+Restart=always
+RestartSec=3
+
+# Sandboxing. The app may only use Unix sockets: it cannot open an internet
+# connection at all, so even a bug in it can't be used to attack anyone else.
+RestrictAddressFamilies=AF_UNIX
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+ReadWritePaths=/var/log/honeytrail /var/lib/honeytrail
+MemoryMax=320M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

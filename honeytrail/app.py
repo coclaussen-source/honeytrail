@@ -1,0 +1,490 @@
+"""The fake WordPress / WooCommerce site.
+
+It looks and answers like a small, badly maintained WordPress shop, but none of
+it is real: no PHP, no database, nothing an attacker can actually take over.
+Every request is logged; "stolen" data is fake and carries trackers.
+
+Safety rules followed throughout:
+  * Nothing the attacker sends is ever executed, saved to disk, or fetched.
+    Uploads are hashed and thrown away. pingback URLs are logged, never called.
+  * XML is parsed with defusedxml (no entity expansion or external entities).
+  * Everything reflected back into a page goes through Jinja's autoescaping.
+  * The process runs as a user that the host firewall blocks from making any
+    outbound connection (see deploy/nftables.conf).
+"""
+import gzip
+import hashlib
+import re
+import time
+from datetime import datetime, timezone
+from xml.sax.saxutils import escape as xml_escape
+
+from defusedxml import ElementTree as SafeET
+from flask import (Flask, Response, abort, g, redirect, render_template, request, session,
+                   stream_with_context)
+from werkzeug.middleware.proxy_fix import ProxyFix
+
+from . import attack
+from .config import load as load_config
+from .datagen import Store, planted_secrets, render_csv, render_sql
+from .eventlog import EventLog, clean, password_fields
+from .state import State
+
+BACKUP_GZ = "/wp-content/uploads/backups/copperwick-db-2025-11-02.sql.gz"
+SQL_PATHS = {"/backup.sql", "/db.sql", "/database.sql", "/dump.sql", "/wp-content/backup.sql",
+             "/wp-content/uploads/backup.sql", "/copperwick.sql", "/wordpress.sql"}
+SECRET_PATHS = {"/.env", "/.env.bak", "/.env.old", "/.env.production", "/wp-config.php.bak",
+                "/wp-config.php.old", "/wp-config.php.save", "/wp-config.php~", "/wp-config.php.orig",
+                "/wp-config.bak", "/wp-config.old", "/wp-config.txt", "/wp-config.php.txt"}
+MAX_UPLOAD_READ = 2 * 1024 * 1024
+
+
+def create_app(cfg=None):
+    cfg = cfg or load_config()
+    app = Flask(__name__)
+    app.config.update(
+        SECRET_KEY=hashlib.sha256(("flask-session:" + cfg.secret).encode()).hexdigest(),
+        SESSION_COOKIE_NAME="wordpress_logged_in_" + hashlib.md5(cfg.site_url.encode()).hexdigest(),
+        SESSION_COOKIE_HTTPONLY=True,
+        MAX_CONTENT_LENGTH=MAX_UPLOAD_READ,
+    )
+    if cfg.trust_proxy:
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+
+    store = Store(cfg)
+    log = EventLog(cfg.event_log)
+    state = State(cfg.state_db)
+    app.extensions["honeytrail"] = {"cfg": cfg, "store": store, "log": log, "state": state}
+    if cfg.is_dev_secret:
+        app.logger.warning("Using the development secret. Set HT_SECRET before going live.")
+
+    canary_logins = {}
+    for c in store.canaries:
+        canary_logins[c.login.lower()] = c
+        canary_logins[c.email.lower()] = c
+    stable_logins = {c.login.lower() for c in store.customers} | {c.email.lower() for c in store.customers}
+
+    # ---------------------------------------------------------------- helpers
+    def ctx():
+        return {
+            "ip": request.remote_addr,
+            "method": request.method,
+            "host": clean(request.host, 128),
+            "path": clean(request.path, 512),
+            "query": clean(request.query_string.decode("latin-1"), 1024),
+            "ua": clean(request.headers.get("User-Agent"), 512),
+            "referer": clean(request.headers.get("Referer"), 256),
+        }
+
+    def tag(*techniques):
+        for t in techniques:
+            if t not in g.techniques:
+                g.techniques.append(t)
+
+    def emit(event, **fields):
+        base = ctx()
+        base.update(fields)
+        return log.write(event, **base)
+
+    def check_credential(username, password, source):
+        """Did someone just use something we planted? Each match is a tracker hit."""
+        user = (username or "").strip().lower()
+        pw = password or ""
+        hits = []
+        secret_row = state.dump_for_secret(pw) if pw else None
+        if secret_row:
+            hits.append({"tracker": "planted_secret_reused", "dump_id": secret_row[0], "secret_name": secret_row[1],
+                         "confidence": "high"})
+        if pw in store.canary_by_password:
+            c = canary_logins.get(user)
+            if c and c.canary_password == pw:
+                hits.append({"tracker": "cracked_canary_password", "customer_id": c.id, "confidence": "high"})
+            else:
+                hits.append({"tracker": "canary_password_only", "confidence": "low"})
+        marker_dump = state.dump_for_marker(user) if "@" in user else None
+        if marker_dump:
+            hits.append({"tracker": "marker_account_used", "dump_id": marker_dump, "confidence": "high"})
+        elif user in stable_logins and not any(h["tracker"] == "cracked_canary_password" for h in hits):
+            hits.append({"tracker": "customer_account_used", "confidence": "medium"})
+        for h in hits:
+            if h.get("dump_id"):
+                info = state.dump_info(h["dump_id"])
+                if info:
+                    h["issued_to_ip"] = info["ip"]
+                    h["issued_at"] = datetime.fromtimestamp(info["ts"], timezone.utc).isoformat()
+                    h["issued_path"] = info["path"]
+            emit("tracker_hit", source=source, username=clean(username, 128), **h)
+        return hits
+
+    def is_weak_login(username, password):
+        return (username or "").strip().lower() in [u.lower() for u in cfg.weak_usernames] and \
+            password in cfg.weak_passwords
+
+    def record_login(username, password, source, success):
+        planted = bool(password and (state.dump_for_secret(password) or password in store.canary_by_password
+                                     or password in cfg.weak_passwords))
+        emit("login_attempt", source=source, username=clean(username, 128), success=success,
+             **password_fields(cfg.secret, password, planted))
+
+    def issue(kind):
+        """Hand out a fake download and remember exactly what was in it."""
+        dump_id, new = state.get_or_create_dump(request.remote_addr, kind, request.path, cfg.dump_reuse_seconds)
+        fields = {"dump_id": dump_id, "kind": kind, "new_dump": new}
+        if kind in ("sql", "csv"):
+            markers = store.markers_for(dump_id)
+            if new:
+                state.record_markers(dump_id, [m.email for m in markers])
+            fields["markers"] = len(markers)
+            fields["rows"] = len(store.customers)
+        if kind == "secrets":
+            sec = planted_secrets(cfg.secret, dump_id)
+            if new:
+                state.record_secrets(dump_id, {k: v for k, v in sec.items() if not k.endswith("_KEY")})
+        emit("loot_issued", **fields)
+        tag("T1213" if kind in ("sql", "csv") else "T1552.001")
+        return dump_id
+
+    # ------------------------------------------------------------ middleware
+    @app.before_request
+    def start():
+        g.t0 = time.time()
+        body_preview = ""
+        if request.method == "POST" and request.content_length and not request.files:
+            try:
+                body_preview = request.get_data(cache=True, as_text=True)[:1024]
+            except Exception:
+                body_preview = ""
+        g.body_preview = body_preview
+        g.techniques = attack.classify(request.path, request.query_string.decode("latin-1"),
+                                       request.headers.get("User-Agent", ""), body_preview)
+        for f in request.files.values():
+            h, size = hashlib.sha256(), 0
+            while chunk := f.stream.read(65536):
+                h.update(chunk)
+                size += len(chunk)
+            name = f.filename or ""
+            if name.lower().endswith((".php", ".phtml", ".php5", ".phar", ".zip")):
+                tag("T1505.003")
+            emit("upload_attempt", filename=clean(name, 200), size=size, sha256=h.hexdigest())
+
+    @app.after_request
+    def finish(resp):
+        resp.headers["X-Powered-By"] = "PHP/8.1.27"
+        resp.headers.setdefault("Link", f'<{cfg.site_url}/wp-json/>; rel="https://api.w.org/"')
+        body = g.get("body_preview") or None
+        emit("http_request", status=resp.status_code, ms=int((time.time() - g.get("t0", time.time())) * 1000),
+             techniques=g.get("techniques") or None,
+             body_len=request.content_length, body_preview=clean(body, 1024) if body else None)
+        return resp
+
+    @app.errorhandler(404)
+    def not_found(_):
+        return render_template("404.html", cfg=cfg), 404
+
+    @app.errorhandler(413)
+    def too_big(_):
+        return render_template("404.html", cfg=cfg), 413
+
+    # --------------------------------------------------------- public pages
+    @app.get("/")
+    def home():
+        if request.args.get("author", "").isdigit():
+            tag("T1589")
+            slug = {"1": "copperwick", "2": "shopmanager"}.get(request.args["author"])
+            return redirect(f"/author/{slug}/", 301) if slug else abort(404)
+        if request.args.get("rest_route", "").startswith("/wp/v2/users"):
+            return wp_users()
+        return render_template("home.html", cfg=cfg)
+
+    @app.get("/shop/")
+    def shop():
+        return render_template("home.html", cfg=cfg, shop=True)
+
+    @app.get("/author/<slug>/")
+    def author(slug):
+        if slug not in ("copperwick", "shopmanager"):
+            abort(404)
+        return render_template("home.html", cfg=cfg, author=slug)
+
+    @app.get("/readme.html")
+    def readme():
+        return render_template("readme.html", cfg=cfg)
+
+    @app.get("/feed/")
+    def feed():
+        xml = (f'<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>{xml_escape(cfg.shop_name)}'
+               f'</title><link>{xml_escape(cfg.site_url)}</link><generator>https://wordpress.org/?v={cfg.wp_version}'
+               f'</generator></channel></rss>')
+        return Response(xml, mimetype="application/rss+xml")
+
+    @app.get("/wp-content/plugins/woocommerce/readme.txt")
+    def woo_readme():
+        return Response("=== WooCommerce ===\nContributors: automattic, woocommerce\nRequires at least: 6.2\n"
+                        "Tested up to: 6.4\nRequires PHP: 7.4\nStable tag: 8.2.1\nLicense: GPLv3\n",
+                        mimetype="text/plain")
+
+    @app.route("/wp-config.php", methods=["GET", "POST"])
+    def wp_config():
+        return Response("", mimetype="text/html")   # PHP runs and prints nothing, like a real site
+
+    # -------------------------------------------------------- REST API / enum
+    @app.get("/wp-json/")
+    def wp_json():
+        return {"name": cfg.shop_name, "description": "Hand-poured soy candles", "url": cfg.site_url,
+                "home": cfg.site_url, "namespaces": ["oembed/1.0", "wp/v2", "wc/store/v1", "wp-site-health/v1"],
+                "authentication": {"application-passwords": {"endpoints": {
+                    "authorization": f"{cfg.site_url}/wp-admin/authorize-application.php"}}}}
+
+    @app.get("/wp-json/wp/v2/users")
+    def wp_users():
+        tag("T1589")
+        return [{"id": 1, "name": "Copperwick", "url": "", "description": "", "link": f"{cfg.site_url}/author/copperwick/",
+                 "slug": "copperwick"},
+                {"id": 2, "name": "Shop Manager", "url": "", "description": "",
+                 "link": f"{cfg.site_url}/author/shopmanager/", "slug": "shopmanager"}]
+
+    @app.post("/wp-json/cw-hooks/v1/<token>")
+    def canary_webhook(token):
+        """Canarytokens calls this when the planted AWS key is used somewhere."""
+        if not cfg.canary_webhook_token or token != cfg.canary_webhook_token:
+            abort(404)
+        data = request.get_json(silent=True) or {}
+        emit("tracker_hit", tracker="aws_canary_key_used", confidence="high",
+             canary_src_ip=clean(data.get("src_ip"), 64), canary_time=clean(data.get("time"), 64),
+             canary_memo=clean(data.get("memo"), 128), canary_info=clean(data.get("additional_data"), 1024))
+        return {"ok": True}
+
+    # ------------------------------------------------------------ login
+    @app.route("/wp-login.php", methods=["GET", "POST"])
+    def wp_login():
+        action = request.args.get("action", "login")
+        if action == "lostpassword":
+            if request.method == "POST":
+                emit("password_reset_request", username=clean(request.form.get("user_login"), 128))
+                return redirect("/wp-login.php?checkemail=confirm")
+            return render_template("login.html", cfg=cfg, lost=True)
+        if action == "logout":
+            session.clear()
+            return redirect("/wp-login.php?loggedout=true")
+        if request.method == "GET":
+            return render_template("login.html", cfg=cfg, info=request.args.get("checkemail"))
+        username, password = request.form.get("log", ""), request.form.get("pwd", "")
+        tag("T1110")
+        ok = is_weak_login(username, password)
+        record_login(username, password, "wp-login", ok)
+        check_credential(username, password, "wp-login")
+        if ok:
+            tag("T1078")
+            session["user"] = clean(username, 60)
+            emit("login_success", source="wp-login", username=clean(username, 128))
+            target = request.form.get("redirect_to") or "/wp-admin/"
+            if not target.startswith("/") or target.startswith("//"):
+                target = "/wp-admin/"   # no open redirects
+            return redirect(target, 302)
+        return render_template("login.html", cfg=cfg, error=True, username=username), 200
+
+    # ------------------------------------------------------------ xmlrpc
+    def xmlrpc_fault(code, msg):
+        return (f'<?xml version="1.0" encoding="UTF-8"?><methodResponse><fault><value><struct>'
+                f'<member><name>faultCode</name><value><int>{code}</int></value></member>'
+                f'<member><name>faultString</name><value><string>{xml_escape(msg)}</string></value></member>'
+                f'</struct></value></fault></methodResponse>')
+
+    def xmlrpc_value(v):
+        if isinstance(v, bool):
+            return f"<boolean>{int(v)}</boolean>"
+        if isinstance(v, int):
+            return f"<int>{v}</int>"
+        if isinstance(v, dict):
+            return "<struct>" + "".join(f"<member><name>{xml_escape(k)}</name><value>{xmlrpc_value(x)}</value></member>"
+                                        for k, x in v.items()) + "</struct>"
+        if isinstance(v, list):
+            return "<array><data>" + "".join(f"<value>{xmlrpc_value(x)}</value>" for x in v) + "</data></array>"
+        return f"<string>{xml_escape(str(v))}</string>"
+
+    def xmlrpc_ok(v):
+        return (f'<?xml version="1.0" encoding="UTF-8"?><methodResponse><params><param><value>{xmlrpc_value(v)}'
+                f'</value></param></params></methodResponse>')
+
+    def param_values(node):
+        out = []
+        for v in node.findall("./params/param/value") if node.tag == "methodCall" else node:
+            out.append(parse_value(v))
+        return out
+
+    def parse_value(v):
+        if v is None:
+            return None
+        child = list(v)
+        if not child:
+            return v.text or ""
+        c = child[0]
+        if c.tag == "struct":
+            return {m.findtext("name"): parse_value(m.find("value")) for m in c.findall("member")}
+        if c.tag == "array":
+            return [parse_value(x) for x in c.findall("./data/value")]
+        return c.text or ""
+
+    def xmlrpc_call(method, params, depth=0):
+        """Returns (python result or None, fault tuple or None)."""
+        if method in ("wp.getUsersBlogs", "wp.getProfile", "wp.getOptions", "metaWeblog.getUsersBlogs",
+                      "wp.uploadFile", "metaWeblog.newMediaObject", "wp.getPosts", "wp.newPost"):
+            if method in ("wp.getUsersBlogs", "metaWeblog.getUsersBlogs") and len(params) >= 2:
+                user, pw = str(params[-2] or ""), str(params[-1] or "")
+            elif len(params) >= 3:
+                user, pw = str(params[1] or ""), str(params[2] or "")
+            else:
+                return None, (400, "Insufficient arguments passed to this XML-RPC method.")
+            tag("T1110")
+            ok = is_weak_login(user, pw)
+            record_login(user, pw, f"xmlrpc:{method}", ok)
+            check_credential(user, pw, f"xmlrpc:{method}")
+            if not ok:
+                return None, (403, "Incorrect username or password.")
+            tag("T1078")
+            emit("login_success", source=f"xmlrpc:{method}", username=clean(user, 128))
+            if method in ("wp.uploadFile", "metaWeblog.newMediaObject"):
+                tag("T1505.003")
+                emit("upload_attempt", filename=clean(str((params[3] or {}).get("name") if len(params) > 3 and
+                                                          isinstance(params[3], dict) else ""), 200),
+                     size=None, sha256=None, via="xmlrpc")
+                return None, (500, "Could not write file.")
+            return [{"isAdmin": True, "url": cfg.site_url + "/", "blogid": "1", "blogName": cfg.shop_name,
+                     "xmlrpc": cfg.site_url + "/xmlrpc.php"}], None
+        if method == "system.listMethods":
+            return ["system.multicall", "system.listMethods", "wp.getUsersBlogs", "wp.getProfile",
+                    "wp.uploadFile", "pingback.ping", "demo.sayHello"], None
+        if method == "demo.sayHello":
+            return "Hello!", None
+        if method == "pingback.ping":
+            # Classic reflection / SSRF probe. Log the target, never fetch it.
+            emit("pingback_attempt", source_url=clean(str(params[0]) if params else "", 512),
+                 target_url=clean(str(params[1]) if len(params) > 1 else "", 512))
+            return None, (0, "")
+        if method == "system.multicall" and depth == 0:
+            results = []
+            calls = params[0] if params and isinstance(params[0], list) else []
+            emit("xmlrpc_multicall", calls=len(calls))
+            for call in calls[:500]:
+                if not isinstance(call, dict):
+                    continue
+                r, fault = xmlrpc_call(str(call.get("methodName", "")), call.get("params") or [], depth + 1)
+                results.append({"faultCode": fault[0], "faultString": fault[1]} if fault else [r])
+            return results, None
+        return None, (-32601, "server error. requested method does not exist.")
+
+    @app.route("/xmlrpc.php", methods=["GET", "POST"])
+    def xmlrpc():
+        if request.method == "GET":
+            return Response("XML-RPC server accepts POST requests only.", mimetype="text/plain")
+        try:
+            root = SafeET.fromstring(request.get_data(cache=True))
+            method = root.findtext("methodName") or ""
+            params = param_values(root)
+        except Exception:
+            return Response(xmlrpc_fault(-32700, "parse error. not well formed"), mimetype="text/xml")
+        emit("xmlrpc_call", xml_method=clean(method, 100))
+        result, fault = xmlrpc_call(method, params)
+        if fault:
+            if fault == (0, ""):
+                return Response(xmlrpc_fault(0, ""), mimetype="text/xml")
+            return Response(xmlrpc_fault(*fault), mimetype="text/xml")
+        return Response(xmlrpc_ok(result), mimetype="text/xml")
+
+    # ------------------------------------------------------------ bait files
+    @app.route("/<path:anything>", methods=["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"])
+    def catch_all(anything):
+        path = "/" + anything
+        if request.method not in ("GET", "HEAD"):
+            abort(404)
+        if path in SECRET_PATHS:
+            dump_id = issue("secrets")
+            sec = planted_secrets(cfg.secret, dump_id)
+            tpl = "env.txt" if path.startswith("/.env") else "wp-config.txt"
+            body = render_template(tpl, cfg=cfg, s=sec, domain=store.domains[0])
+            return Response(body, mimetype="text/plain")
+        if path in SQL_PATHS:
+            dump_id = issue("sql")
+            return Response(stream_with_context(render_sql(store, dump_id, cfg)), mimetype="application/sql")
+        if path == BACKUP_GZ:
+            dump_id = issue("sql")
+            data = gzip.compress("".join(render_sql(store, dump_id, cfg)).encode(), compresslevel=6)
+            return Response(data, mimetype="application/gzip")
+        if path in ("/wp-content/uploads/", "/wp-content/uploads/backups/"):
+            return render_template("index_of.html", path=path,
+                                   entries=[("2024/", "2024-12-30 09:12", "-"), ("2025/", "2025-11-01 18:40", "-"),
+                                            ("backups/", "2025-11-02 03:14", "-")] if path.endswith("uploads/") else
+                                   [("copperwick-db-2025-11-02.sql.gz", "2025-11-02 03:14", "2.1M")])
+        abort(404)
+
+    # ------------------------------------------------------------ fake admin
+    def require_login():
+        if not session.get("user"):
+            return redirect("/wp-login.php?redirect_to=" + request.full_path.rstrip("?") + "&reauth=1")
+        return None
+
+    @app.get("/wp-admin/")
+    @app.get("/wp-admin/index.php")
+    def admin_home():
+        return require_login() or render_template("admin/dashboard.html", cfg=cfg, user=session["user"],
+                                                  total=len(store.customers))
+
+    @app.get("/wp-admin/users.php")
+    def admin_users():
+        if r := require_login():
+            return r
+        raw = request.args.get("paged", "1")
+        pages = max(1, len(store.customers) // 20)
+        page = min(max(int(raw), 1), pages) if raw.isdigit() and len(raw) < 7 else 1
+        rows = store.customers[(page - 1) * 20: page * 20]
+        emit("admin_browse", view="users", page=page)
+        return render_template("admin/users.html", cfg=cfg, user=session["user"], rows=rows, page=page,
+                               pages=pages, total=len(store.customers))
+
+    @app.get("/wp-admin/admin.php")
+    def admin_page():
+        if r := require_login():
+            return r
+        if request.args.get("page") == "wc-customers" and request.args.get("action") == "export":
+            dump_id = issue("csv")
+            return Response(stream_with_context(render_csv(store, dump_id)), mimetype="text/csv",
+                            headers={"Content-Disposition": "attachment; filename=customer-export-2025-11-02.csv"})
+        return render_template("admin/customers.html", cfg=cfg, user=session["user"], total=len(store.customers))
+
+    @app.route("/wp-admin/plugin-install.php", methods=["GET", "POST"])
+    @app.route("/wp-admin/update.php", methods=["GET", "POST"])
+    @app.route("/wp-admin/theme-editor.php", methods=["GET", "POST"])
+    @app.route("/wp-admin/plugin-editor.php", methods=["GET", "POST"])
+    def admin_dangerous():
+        if r := require_login():
+            return r
+        if request.method == "POST":
+            tag("T1505.003")
+            emit("admin_code_change_attempt", form_keys=clean(",".join(sorted(request.form.keys())), 200))
+            return render_template("admin/message.html", cfg=cfg, user=session["user"],
+                                   msg="Installation failed: Could not create directory.")
+        return render_template("admin/upload.html", cfg=cfg, user=session["user"])
+
+    @app.route("/wp-admin/<path:rest>", methods=["GET", "POST"])
+    def admin_other(rest):
+        if r := require_login():
+            return r
+        if rest == "admin-ajax.php":
+            return Response("0", mimetype="text/html")
+        return redirect("/wp-admin/")
+
+    return app
+
+
+app = None
+
+
+def get_app():
+    global app
+    if app is None:
+        app = create_app()
+    return app
+
+
+if __name__ == "__main__":
+    create_app().run(host="127.0.0.1", port=8080, debug=False)

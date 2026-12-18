@@ -1,0 +1,19 @@
+[Unit]
+Description=Build Honeytrail public stats
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/honeytrail/env
+EnvironmentFile=/etc/honeytrail/infra
+ExecStart=/bin/bash -c 'AWS_DEFAULT_REGION=$HT_REGION /opt/honeytrail/.venv/bin/python /opt/honeytrail/stats/build_stats.py \
+  --events "/var/log/honeytrail/events.jsonl*" --state /var/lib/honeytrail/state.sqlite3 \
+  --mail-dir /var/lib/honeytrail-stats/mail-events --mail-s3 s3://$HT_DATA_BUCKET/mail-events/ \
+  --geoip-city /var/lib/honeytrail-geo/GeoLite2-City.mmdb --geoip-asn /var/lib/honeytrail-geo/GeoLite2-ASN.mmdb \
+  --out /var/lib/honeytrail-stats/stats.json --s3-out s3://$HT_DATA_BUCKET/stats/stats.json'
+Nice=10
+MemoryMax=300M
+ProtectSystem=strict
+ReadWritePaths=/var/lib/honeytrail-stats /var/lib/honeytrail
+ReadOnlyPaths=/var/log/honeytrail
+PrivateTmp=yes
+NoNewPrivileges=yes

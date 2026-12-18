@@ -1,0 +1,6 @@
+[Unit]
+Description=Copy rotated Honeytrail logs to the write-once S3 archive
+
+[Service]
+Type=oneshot
+ExecStart=/opt/honeytrail/deploy/archive.sh

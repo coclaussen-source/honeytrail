@@ -1,0 +1,9 @@
+{% extends "admin/_layout.html" %}
+{% block title %}Add Plugins{% endblock %}
+{% block body %}
+<h1>Add Plugins</h1>
+<p>If you have a plugin or theme in a .zip format, you may install or update it by uploading it here.</p>
+<form method="post" enctype="multipart/form-data" action="/wp-admin/update.php?action=upload-plugin">
+<input type="file" name="pluginzip" accept=".zip"> <input type="submit" class="button" value="Install Now">
+<input type="hidden" name="_wpnonce" value="7c1e04d9b2"></form>
+{% endblock %}

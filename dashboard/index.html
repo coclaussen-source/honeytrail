@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Everything shown here started as attacker-controlled text. The page loads
+     nothing from other sites, runs no inline script, and app.js writes text
+     only with textContent, never innerHTML. -->
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Honeytrail: live honeypot results</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="viz-root">
+  <header class="top">
+    <div>
+      <h1>Honeytrail</h1>
+      <p class="lede">A fake small-business WordPress shop on AWS, built to look easy to hack. Every customer record on it is fake, and every one carries a tracker. This page shows who comes for it and where the stolen data goes next.</p>
+    </div>
+    <p class="updated" id="updated">Loading…</p>
+  </header>
+  <p class="banner" id="demo-banner" hidden>Demo data: these numbers are simulated to preview the layout. They are not real results.</p>
+  <p class="banner" id="error-banner" hidden>Could not load the latest numbers.</p>
+
+  <section class="kpis" id="kpis" aria-label="Headline numbers"></section>
+
+  <section class="card">
+    <div class="card-head"><h2>Where requests come from</h2><p class="note">Locations are rounded to about 10 km. Most are VPNs, proxies and rented servers, not where a person sits.</p></div>
+    <div class="map-wrap" id="map"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>Requests per hour, last 7 days</h2>
+      <button type="button" class="toggle" id="hourly-toggle" aria-pressed="false">Show table</button>
+    </div>
+    <div class="chart" id="hourly"></div>
+    <div class="table-view" id="hourly-table" hidden></div>
+  </section>
+
+  <section class="grid-2">
+    <div class="card">
+      <div class="card-head"><h2>Following the stolen data</h2><p class="note">Each hit is a planted record, password or key showing up after it was taken.</p></div>
+      <div id="trackers"></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Trap email vs. the control group</h2><p class="note">Published addresses were in the stolen data. Control addresses were never published anywhere, so mail to them is background spam.</p></div>
+      <div id="mail"></div>
+    </div>
+  </section>
+
+  <section class="grid-3" id="lists"></section>
+
+  <footer class="foot">
+    <p>How this is counted: IP addresses are never published. A page path appears only after at least <span id="m-path">3</span> different IPs requested it; a username or password only after <span id="m-cred">5</span>. Passwords appear only if they are on a common-password list or were planted by the honeypot. Attack labels use MITRE ATT&amp;CK and are best-effort.</p>
+    <p>All data on the honeypot is fabricated. Email addresses use domains owned by this project, phone numbers use the 555-01XX range reserved for fiction, and there are no SSNs or card numbers.</p>
+  </footer>
+  <div class="tooltip" id="tooltip" role="status" hidden></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

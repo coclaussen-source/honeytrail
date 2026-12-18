@@ -1,0 +1,25 @@
+title: Download of Web-Accessible Database Backup
+id: fa42785a-45ba-48c2-b200-a466dc4d9176
+status: experimental
+description: >
+  A successful download of a .sql or .sql.gz file from the web root or uploads
+  folder. On a real site this is a data breach in progress.
+references:
+  - https://attack.mitre.org/techniques/T1213/
+author: Casey (Honeytrail)
+date: 2026-12-18
+tags:
+  - attack.collection
+  - attack.t1213
+logsource:
+  category: webserver
+detection:
+  selection:
+    cs-uri-stem|endswith:
+      - .sql
+      - .sql.gz
+    sc-status: 200
+  condition: selection
+falsepositives:
+  - None expected; backups should never be web-accessible
+level: critical

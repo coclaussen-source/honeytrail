@@ -1,0 +1,35 @@
+# Publish the public dashboard to GitHub Pages every 15 minutes, with the
+# latest stats.json copied from the private S3 bucket. Nothing in S3 is public.
+name: Dashboard
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [dashboard/**]
+  schedule:
+    - cron: "*/15 * * * *"
+permissions:
+  id-token: write
+  contents: read
+  pages: write
+concurrency: pages
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        if: ${{ vars.AWS_ROLE_ARN != '' }}
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+      - name: Fetch latest stats
+        if: ${{ vars.DATA_BUCKET != '' }}
+        run: aws s3 cp "s3://${{ vars.DATA_BUCKET }}/stats/stats.json" dashboard/stats.json || echo "no stats yet; demo data will show"
+      - uses: actions/upload-pages-artifact@v3
+        with: {path: dashboard}
+      - id: deploy
+        uses: actions/deploy-pages@v4

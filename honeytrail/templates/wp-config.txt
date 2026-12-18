@@ -1,0 +1,40 @@
+<?php
+/**
+ * The base configuration for WordPress
+ *
+ * @package WordPress
+ */
+
+// ** Database settings ** //
+define( 'DB_NAME', 'copperwick_wp' );
+define( 'DB_USER', 'copperwick' );
+define( 'DB_PASSWORD', '{{ s.DB_PASSWORD }}' );
+define( 'DB_HOST', 'localhost' );
+define( 'DB_CHARSET', 'utf8mb4' );
+define( 'DB_COLLATE', '' );
+
+define( 'AUTH_KEY',         '{{ s.AUTH_KEY }}' );
+define( 'SECURE_AUTH_KEY',  '{{ s.SECURE_AUTH_KEY }}' );
+define( 'LOGGED_IN_KEY',    '{{ s.LOGGED_IN_KEY }}' );
+define( 'NONCE_KEY',        '{{ s.NONCE_KEY }}' );
+
+define( 'WPMS_ON', true );
+define( 'WPMS_SMTP_HOST', 'smtp.{{ domain }}' );
+define( 'WPMS_SMTP_USER', 'orders@{{ domain }}' );
+define( 'WPMS_SMTP_PASS', '{{ s.SMTP_PASSWORD }}' );
+{% if cfg.canary_aws_key_id %}
+define( 'AS3CF_SETTINGS', serialize( array(
+    'provider' => 'aws',
+    'access-key-id' => '{{ cfg.canary_aws_key_id }}',
+    'secret-access-key' => '{{ cfg.canary_aws_secret }}',
+) ) );
+{% endif %}
+$table_prefix = 'wp_';
+
+define( 'WP_DEBUG', false );
+
+if ( ! defined( 'ABSPATH' ) ) {
+	define( 'ABSPATH', __DIR__ . '/' );
+}
+
+require_once ABSPATH . 'wp-settings.php';
