@@ -8,7 +8,8 @@ $APP/.venv/bin/pip install -q -r $APP/requirements.txt
 install -m 644 $APP/deploy/nftables.conf /etc/sysconfig/nftables.conf
 install -m 644 $APP/deploy/nginx.conf /etc/nginx/conf.d/honeytrail.conf
 for unit in honeytrail.service honeytrail-stats.service honeytrail-stats.timer \
-            honeytrail-archive.service honeytrail-archive.timer; do
+            honeytrail-archive.service honeytrail-archive.timer \
+            honeytrail-geoip.service honeytrail-geoip.timer; do
   install -m 644 $APP/deploy/systemd/$unit /etc/systemd/system/$unit
 done
 bash $APP/deploy/render_env.sh

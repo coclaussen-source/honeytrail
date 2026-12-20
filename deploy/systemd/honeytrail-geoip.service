@@ -1,0 +1,6 @@
+[Unit]
+Description=Refresh MaxMind GeoLite2 databases (license requires keeping them current)
+
+[Service]
+Type=oneshot
+ExecStart=/opt/honeytrail/deploy/geoip.sh
