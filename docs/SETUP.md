@@ -24,7 +24,7 @@ If a step says a service isn't available on the Free plan, you may need to switc
 
 ## 2. Trap email domain (~$10–15/year)
 
-Buy one cheap `.com` or `.net` that looks like a small email provider (for example `lakeshoremail.net`). Check it isn't close to a real company's name. Use a registrar that lets you edit DNS records (Cloudflare Registrar, Porkbun, Namecheap).
+Buy one cheap `.com` or `.net` that looks like a small email provider (for example `your-trap-domain.net`). Check it isn't close to a real company's name. Use a registrar that lets you edit DNS records (Cloudflare Registrar, Porkbun, Namecheap).
 
 ## 3. Settings in SSM Parameter Store (free)
 
@@ -36,7 +36,7 @@ The server reads everything from here at boot. **Do this before step 4** or the 
 aws ssm put-parameter --name /honeytrail/secret --type SecureString --value "$(openssl rand -hex 32)"
 aws ssm get-parameter --name /honeytrail/secret --with-decryption --query Parameter.Value --output text
 
-aws ssm put-parameter --name /honeytrail/trap_domains --type String --value "lakeshoremail.net"
+aws ssm put-parameter --name /honeytrail/trap_domains --type String --value "your-trap-domain.net"
 ```
 
 Optional, but they add trackers and the map:
@@ -58,7 +58,7 @@ aws ssm put-parameter --name /honeytrail/maxmind_license_key --type SecureString
 ```bash
 aws cloudformation deploy --stack-name honeytrail --template-file infra/honeytrail.yaml \
   --capabilities CAPABILITY_NAMED_IAM \
-  --parameter-overrides AlertEmail=you@example.com TrapDomain=lakeshoremail.net
+  --parameter-overrides AlertEmail=you@example.com TrapDomain=your-trap-domain.net
 aws cloudformation describe-stacks --stack-name honeytrail --query "Stacks[0].Outputs" --output table
 ```
 
@@ -69,7 +69,7 @@ Set `CreateGitHubOIDCProvider=false` if the account already has the GitHub OIDC 
 1. In the **SES console > Identities > your domain**, copy the three DKIM CNAME records into your registrar's DNS. The domain shows *Verified* within an hour.
 2. Add an **MX** record: `10 inbound-smtp.us-east-1.amazonaws.com` (also in the stack outputs).
 3. Turn on the receiving rules: `aws ses set-active-receipt-rule-set --rule-set-name honeytrail`
-4. Test it: send an email from your own inbox to `anything@lakeshoremail.net`. Within a minute, `aws s3 ls s3://<DataBucketName>/mail-events/` shows a new file.
+4. Test it: send an email from your own inbox to `anything@your-trap-domain.net`. Within a minute, `aws s3 ls s3://<DataBucketName>/mail-events/` shows a new file.
 
 ## 6. Go live
 

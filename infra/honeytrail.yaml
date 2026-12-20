@@ -13,7 +13,7 @@ Parameters:
     Description: Where alarms and budget warnings go
   TrapDomain:
     Type: String
-    Description: The domain you bought for trap email addresses (e.g. lakeshoremail.net)
+    Description: The domain you bought for trap email addresses (e.g. your-trap-domain.net)
   InstanceType:
     Type: String
     Default: t4g.nano
