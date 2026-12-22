@@ -34,6 +34,7 @@ HT_EVENT_LOG=/var/log/honeytrail/events.jsonl
 HT_STATE_DB=/var/lib/honeytrail/state.sqlite3
 HT_TRUST_PROXY=1
 HT_ALERT_TOPIC=$(get alert_topic_arn)
+HT_IGNORE_IPS=$(get ignore_ips)
 EOT
 HT_ABUSEIPDB_KEY=$(get abuseipdb_key)
 if [ -n "$HT_ABUSEIPDB_KEY" ]; then echo "HT_ABUSEIPDB_KEY=$HT_ABUSEIPDB_KEY" >> /etc/honeytrail/env; fi

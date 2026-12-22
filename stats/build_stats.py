@@ -16,6 +16,7 @@ Usage:
 import argparse
 import glob
 import gzip
+import ipaddress
 import json
 import os
 import re
@@ -325,9 +326,44 @@ def top(counter, ips_by_key, min_ips, n=10, label_fn=safe):
     return rows
 
 
+def ignored_networks(text):
+    """HT_IGNORE_IPS: the owner's own addresses (comma-separated IPs or CIDRs)."""
+    return [ipaddress.ip_network(x.strip(), strict=False) for x in (text or "").split(",") if x.strip()]
+
+
+def is_ignored(ip, nets):
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return addr.is_loopback or any(addr in n for n in nets)
+
+
+def alert_new_hits(stats, seen_path, publish):
+    """Email once per new high-confidence hit seen over SSH or by email.
+
+    Web hits already raise a CloudWatch alarm; these two are only worked out here.
+    """
+    hits = [r for r in stats["trackers"]["recent"]
+            if r.get("confidence") == "high" and r.get("source") in ("ssh", "email")]
+    try:
+        seen = set(json.load(open(seen_path, encoding="utf-8")))
+    except (OSError, ValueError):
+        seen = set()
+    new = [r for r in hits if f"{r.get('ts')}|{r['tracker']}" not in seen]
+    if not new:
+        return 0
+    lines = [f"- {r['tracker']} at {r.get('ts')}, taken from {r.get('issued_from', 'unknown')}" for r in new[:20]]
+    publish(f"{len(new)} new high-confidence tracker hit(s): stolen fake data was used.\n\n" + "\n".join(lines))
+    with open(seen_path, "w", encoding="utf-8") as f:
+        json.dump(sorted(seen | {f"{r.get('ts')}|{r['tracker']}" for r in new}), f)
+    return len(new)
+
+
 def build(args, cfg):
     now = datetime.now(timezone.utc)
     launch = parse_ts(args.launch_at) if args.launch_at else None
+    mine = ignored_networks(os.environ.get("HT_IGNORE_IPS"))
     geo = Geo(args.geoip_city, args.geoip_asn)
 
     requests = 0
@@ -356,8 +392,8 @@ def build(args, cfg):
     for e in read_events(args.events):
         ev, ip = e.get("event"), e.get("ip")
         ts = parse_ts(e["ts"]) if e.get("ts") else None
-        # Our own setup checks (before launch, or from the server itself) are not attacks.
-        if (launch and ts and ts < launch) or ip in ("127.0.0.1", "::1"):
+        # Our own visits (before launch, from the server itself, or from the owner) are not attacks.
+        if (launch and ts and ts < launch) or (ip and is_ignored(ip, mine)):
             continue
         if ev and ev.startswith("ssh_") and ip:
             ssh.add(e, ip, ts, geo)
@@ -577,6 +613,15 @@ def main():
         import boto3
         bucket, _, key = args.s3_out.removeprefix("s3://").partition("/")
         boto3.client("s3").upload_file(args.out, bucket, key, ExtraArgs={"ContentType": "application/json"})
+    topic = os.environ.get("HT_ALERT_TOPIC")
+    if topic:
+        import boto3
+        try:
+            alert_new_hits(stats, os.path.join(os.path.dirname(os.path.abspath(args.out)), "alerted.json"),
+                           lambda msg: boto3.client("sns").publish(
+                               TopicArn=topic, Subject="Honeytrail: stolen data was used", Message=msg))
+        except Exception as e:  # an email problem must not stop the dashboard
+            print(f"alert failed: {e}", file=sys.stderr)
     print(f"wrote {args.out}: {stats['totals']}")
 
 

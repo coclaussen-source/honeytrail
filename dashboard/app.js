@@ -267,7 +267,7 @@ function reputation(s) {
   const grid = el("div", { class: "compare" });
   tiles(grid, [
     ["Already reported", r.pct_already_reported + "%", "of " + fmt.format(r.checked) + " IPs checked"],
-    ["Unknown to AbuseIPDB", r.pct_unknown + "%", "a blocklist would have missed these"],
+    ["Unknown to AbuseIPDB", r.pct_unknown + "%", "no reports there in 90 days"],
   ]);
   root.appendChild(grid);
   root.appendChild(barList("What kind of networks", null, r.usage_types || [], { unit: " IPs" }).lastChild);

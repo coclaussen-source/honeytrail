@@ -68,7 +68,7 @@ def build_report(s, now=None):
             lines.append(f"  - {c['ips']} IPs, {c['kind']}: {c['label'][:90]}")
     rep = s.get("reputation") or {}
     if rep.get("checked"):
-        lines += ["", f"AbuseIPDB: {rep['checked']} attacking IPs checked, {rep['pct_already_reported']}% already "
+        lines += ["", f"AbuseIPDB: {rep['checked']} visiting IPs checked, {rep['pct_already_reported']}% already "
                       f"reported, {rep['pct_unknown']}% unknown to AbuseIPDB."]
     tech = s.get("techniques") or []
     if tech:

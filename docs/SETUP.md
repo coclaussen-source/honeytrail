@@ -53,6 +53,18 @@ aws ssm put-parameter --name /honeytrail/maxmind_account_id --type String --valu
 aws ssm put-parameter --name /honeytrail/maxmind_license_key --type SecureString --value "..."
 ```
 
+More optional settings:
+
+```bash
+# Leave your own visits out of the results (comma-separated IPs or CIDRs).
+aws ssm put-parameter --name /honeytrail/ignore_ips --type String --value "<your home IP>"
+# abuseipdb.com -> free account -> API key. Shows how many visiting IPs were already reported.
+aws ssm put-parameter --name /honeytrail/abuseipdb_key --type SecureString --value "..."
+# A made-up domain for the shop, with A records for it and www pointing at <PublicIp>.
+# Setting this accepts the Let's Encrypt terms and gets an HTTPS certificate on the next deploy.
+aws ssm put-parameter --name /honeytrail/shop_domain --type String --value "your-shop-domain.com"
+```
+
 ## 4. Deploy the stack
 
 ```bash
@@ -86,7 +98,7 @@ Open `http://<PublicIp>/` and you should see the candle shop. To watch live: **E
 
 1. Repo **Settings > Pages > Source: GitHub Actions**.
 2. Repo **Settings > Secrets and variables > Actions > Variables**: add `AWS_ROLE_ARN`, `DATA_BUCKET`, `INSTANCE_ID` (from the stack outputs) and `AWS_REGION` = `us-east-1`.
-3. **Actions > Dashboard > Run workflow.** After that it refreshes every 15 minutes, and every push to `main` that passes CI deploys to the server.
+3. **Actions > Dashboard > Run workflow.** After that it is scheduled every 15 minutes (GitHub often runs it every 30-60), and every push to `main` that passes CI deploys to the server.
 
 ## 8. Run it, then write it up
 

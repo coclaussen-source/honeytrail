@@ -35,5 +35,10 @@ systemctl restart honeytrail-cowrie
 systemctl start honeytrail-report.timer
 nginx -t && systemctl reload nginx
 systemctl enable --now honeytrail-cert.timer
+CWA=/opt/aws/amazon-cloudwatch-agent
+if ! cmp -s $APP/deploy/cwagent.json $CWA/etc/honeytrail-source.json; then
+  $CWA/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -s -c file:$APP/deploy/cwagent.json
+  cp $APP/deploy/cwagent.json $CWA/etc/honeytrail-source.json
+fi
 bash $APP/deploy/cert.sh || echo "certificate step failed; still serving the current one"
 echo "updated to $(git -C $APP rev-parse --short HEAD)"

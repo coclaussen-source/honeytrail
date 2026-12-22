@@ -8,11 +8,11 @@ Most honeypots stop at "who attacked us." Honeytrail keeps watching after the da
 - **There's a control group.** 2,000 trap email addresses are made the same way but never published. Spam to those measures background noise, so mail to published addresses only counts as a finding if it lands clearly more often.
 - **Cracking is detected.** 100 customers have old WordPress hashes of weak passwords. If one of those passwords is later used, someone cracked the stolen database.
 - **Web and SSH are linked.** Port 22 runs a fake Linux shell (Cowrie). If a password planted in a stolen web download is later tried over SSH, that's flagged and traced back to the download.
-- **Campaigns, not just IPs.** IPs that run the exact same steps are grouped into campaigns, and attacking IPs are checked against AbuseIPDB to see how many a shared blocklist would have missed.
+- **Campaigns, not just IPs.** IPs that run the exact same steps are grouped into campaigns, and visiting IPs are checked against AbuseIPDB to see how many nobody had reported.
 
 Inspired by Sogen Handa's art piece *leakrash #2611*, a weak WordPress site seeded with 600 million fake records to make stolen data worth less. Nobody has shown yet whether fake data like that actually gets used. Honeytrail is built to measure it.
 
-> Live dashboard: `https://coclaussen-source.github.io/honeytrail/` (shows demo data until the honeypot is running)
+> Live dashboard: `https://coclaussen-source.github.io/honeytrail/` (live since December 22, 2026)
 
 ## How it works
 
@@ -78,11 +78,11 @@ cd dashboard && python -m http.server    # http://127.0.0.1:8000
 
 ## Deploy
 
-See [docs/SETUP.md](docs/SETUP.md). It takes about 90 minutes, and every command runs in AWS CloudShell. It costs about $10–15 a year for the trap domain, $0 on AWS while new-account credits last, and about $8–12 a month after that. A $20 budget alarm is built in.
+See [docs/SETUP.md](docs/SETUP.md). It takes about 90 minutes, and every command runs in AWS CloudShell. It costs about $10–15 a year for the trap domain (the shop can have its own domain for about the same), $0 on AWS while new-account credits last, and about $8–12 a month after that. A $20 budget alarm is built in.
 
 ## Results
 
-*Running soon. Planned measurements: time until first request, top attack techniques, how many downloads happened and from where, and whether any stolen data was used (with hours from download to use) compared against the control group.*
+*Live since December 22, 2026 and collecting data. A write-up follows after a few weeks. What it measures: time until first request, top attack techniques, how many downloads happened and from where, and whether any stolen data was used (with hours from download to use) compared against the control group.*
 
 ## License
 

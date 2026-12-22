@@ -405,3 +405,26 @@ def test_sigma_rules_parse():
     sigma = pytest.importorskip("sigma.collection")
     rules = sigma.SigmaCollection.load_ruleset([os.path.join(ROOT, "detections", "sigma")]).rules
     assert len(rules) >= 6 and not any(r.errors for r in rules)
+
+
+def test_owner_visits_are_left_out(env, monkeypatch):
+    client, ext, cfg, events = env
+    client.get("/", environ_base={"REMOTE_ADDR": "192.0.2.10"})
+    client.get("/", environ_base={"REMOTE_ADDR": "203.0.113.200"})
+    from stats import build_stats
+    monkeypatch.setenv("HT_IGNORE_IPS", "192.0.2.0/24, 198.51.100.1")
+    args = type("A", (), {"events": [cfg.event_log], "state": cfg.state_db, "mail_dir": None, "geoip_city": None,
+                          "geoip_asn": None, "launch_at": None})
+    assert build_stats.build(args, cfg)["totals"]["unique_ips"] == 1
+
+
+def test_ssh_and_email_hits_alert_once(tmp_path):
+    from stats.build_stats import alert_new_hits
+    sent = []
+    stats = {"trackers": {"recent": [
+        {"ts": "t1", "tracker": "planted_secret_reused_ssh", "confidence": "high", "source": "ssh"},
+        {"ts": "t2", "tracker": "canary_password_on_ssh", "confidence": "low", "source": "ssh"},
+        {"ts": "t3", "tracker": "planted_secret_reused", "confidence": "high", "source": "wp-login"}]}}
+    p = str(tmp_path / "seen.json")
+    assert alert_new_hits(stats, p, sent.append) == 1
+    assert alert_new_hits(stats, p, sent.append) == 0 and len(sent) == 1

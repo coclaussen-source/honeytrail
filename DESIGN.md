@@ -80,11 +80,12 @@ Defense in depth, from outside in:
 ## Data pipeline
 
 ```
+attacker -> Cowrie (22) -> ssh.jsonl -> CloudWatch Logs + build_stats.py
 attacker -> nginx (80/443) -> gunicorn/Flask -> events.jsonl -> CloudWatch Logs (90 days) -> metric filters -> alarms -> email
                                              \-> state.sqlite3 (what each download contained)
 trap email -> SES (MX) -> S3 raw mail + Lambda -> mail-events/*.json
 every 10 min: build_stats.py (logs + state + mail + GeoLite2) -> stats.json -> S3 (private)
-every 15 min: GitHub Actions (OIDC, no stored keys) -> fetch stats.json -> GitHub Pages dashboard
+every 15 min (GitHub often runs it later): GitHub Actions (OIDC, no stored keys) -> fetch stats.json -> GitHub Pages dashboard
 daily: rotated logs + SHA-256 -> S3 bucket with Object Lock (write-once, 90 days)
 ```
 
@@ -92,6 +93,7 @@ Raw logs are archived write-once so the published numbers can be checked against
 
 ## Publication rules
 
+* The owner's own visits, listed in the private setting `/honeytrail/ignore_ips`, are left out of every number.
 * IP addresses are never published, only country, city (rounded to about 10 km) and network owner.
 * A path, SSH command, download host or campaign appears only once 3 different IPs did it; a username or password only once 5 did.
 * URLs and IPs inside attacker commands are defanged (`hxxp://`, `1.2.3[.]4`) so the page never links to malware.
