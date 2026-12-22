@@ -57,6 +57,11 @@ function flood(s) {
   document.getElementById("flood-sub").textContent =
     fmt.format(t.people_files_completed || 0) + " finished downloads (" + fmt.format(t.people_files_started || 0) + " started). " +
     "Every download holds " + fmt.format(m.people_per_download || 0) + " people who exist nowhere else.";
+  document.getElementById("config-n").textContent = fmt.format(t.config_files_taken || 0);
+  const uses = t.decoy_key_uses || 0, users = t.decoy_key_users || 0;
+  document.getElementById("config-sub").textContent = "Each has its own planted passwords and a decoy AWS key, but no customers." +
+    (uses ? " Stolen decoy keys have been tried at least " + fmt.format(uses) + (uses === 1 ? " time" : " times") +
+      " from " + fmt.format(users) + (users === 1 ? " IP." : " IPs.") : "");
 }
 
 function kpis(s) {
@@ -65,7 +70,6 @@ function kpis(s) {
     ["Requests", fmt.format(t.requests), fmt.format(t.unique_ips) + " different IPs"],
     ["Countries", fmt.format(t.countries), "by IP location"],
     ["Login attempts", fmt.format(t.login_attempts), fmt.format(t.fake_logins_succeeded) + " got into the fake admin"],
-    ["Config files stolen", fmt.format(t.config_files_taken || 0), "each with its own planted passwords"],
     ["Tracker hits", fmt.format(t.tracker_hits), fmt.format(t.tracker_hits_high) + " high confidence"],
     ["First request after launch", duration(t.minutes_to_first_request), "time until anyone found it"],
   ];

@@ -41,7 +41,7 @@ flowchart LR
 | Fake admin, *Customers > Export CSV* | 25,000 new fake people per download |
 | `/customers.csv`, `/orders.csv`, `/newsletter.csv`, open `uploads/wc-exports/` folder (leaked by `robots.txt`) | more ways to take the same flood: customer, order and mailing lists |
 | `/.env`, `wp-config.php.bak` and similar | config files with planted passwords unique to that download, plus an optional Canarytokens AWS key |
-| `/backup.sql`, open `uploads/backups/` folder | a mysqldump of `wp_users`, `wp_usermeta` and `wp_wc_customer_lookup` |
+| `/backup.sql`, `/wp-snapshots/database.sql`, `/dump.zip`, `/site.tar.gz` and similar, open `uploads/backups/` folder | a mysqldump of `wp_users`, `wp_usermeta` and `wp_wc_customer_lookup` |
 | Plugin upload, theme editor | uploads hashed (SHA-256) and thrown away; "installation failed" |
 | REST user listing, `?author=1`, `readme.html`, feed | real-looking WordPress fingerprints |
 | SSH on port 22 | Cowrie fake shell; `root` gets in after the most obvious guesses fail. Commands are tagged with ATT&CK, downloads are blocked by the firewall, uploaded files are hashed and deleted after 7 days |

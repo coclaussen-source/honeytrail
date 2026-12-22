@@ -14,9 +14,12 @@ Safety rules followed throughout:
 """
 import gzip
 import hashlib
+import io
 import os
 import re
+import tarfile
 import time
+import zipfile
 from datetime import datetime, timezone
 from xml.sax.saxutils import escape as xml_escape
 
@@ -35,7 +38,16 @@ from stats.intent import canary_actions
 
 BACKUP_GZ = "/wp-content/uploads/backups/copperwick-db-2025-11-02.sql.gz"
 SQL_PATHS = {"/backup.sql", "/db.sql", "/database.sql", "/dump.sql", "/wp-content/backup.sql",
-             "/wp-content/uploads/backup.sql", "/copperwick.sql", "/wordpress.sql"}
+             "/wp-content/uploads/backup.sql", "/copperwick.sql", "/wordpress.sql", "/copperwickcandles.sql",
+             "/wp-snapshots/database.sql", "/wp-content/database.sql", "/wp-content/mysql.sql", "/mysql.sql",
+             "/backup/backup.sql", "/backups/backup.sql"}
+# The same database, packed the way people (and backup plugins) leave it lying around.
+PACKED_SQL_PATHS = {
+    BACKUP_GZ: "gz", "/backup.sql.gz": "gz", "/database.sql.gz": "gz", "/dump.sql.gz": "gz", "/db.sql.gz": "gz",
+    "/backup.zip": "zip", "/dump.zip": "zip", "/database.zip": "zip", "/db.zip": "zip", "/site.zip": "zip",
+    "/copperwickcandles.zip": "zip", "/wp-content/backup.zip": "zip",
+    "/backup.tar.gz": "tgz", "/site.tar.gz": "tgz",
+}
 CSV_PATHS = {
     "/customers.csv": "csv", "/export.csv": "csv", "/users.csv": "csv",
     "/wp-content/uploads/wc-exports/customer-export-2025-11-02.csv": "csv",
@@ -45,10 +57,28 @@ CSV_PATHS = {
     "/wp-content/uploads/wc-exports/orders-2025.csv": "orders",
 }
 PEOPLE_KINDS = {"sql": render_sql, "csv": render_csv, "newsletter": render_newsletter, "orders": render_orders}
-SECRET_PATHS = {"/.env", "/.env.bak", "/.env.old", "/.env.production", "/wp-config.php.bak",
+SECRET_PATHS = {"/.env", "/.env.bak", "/.env.old", "/.env.production", "/.env.local", "/.env.backup", "/.env.prod",
+                "/wp-config.php.bak",
                 "/wp-config.php.old", "/wp-config.php.save", "/wp-config.php~", "/wp-config.php.orig",
                 "/wp-config.bak", "/wp-config.old", "/wp-config.txt", "/wp-config.php.txt"}
+PACKED_MIME = {"gz": "application/gzip", "tgz": "application/gzip", "zip": "application/zip"}
 MAX_UPLOAD_READ = 2 * 1024 * 1024
+
+
+def pack(data, how):
+    """Compress a dump, dated like the backups in the open folder."""
+    if how == "gz":
+        return gzip.compress(data, compresslevel=4)
+    out = io.BytesIO()
+    if how == "zip":
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=4) as z:
+            z.writestr(zipfile.ZipInfo("database.sql", (2025, 11, 2, 3, 14, 0)), data, zipfile.ZIP_DEFLATED, 4)
+    else:
+        with tarfile.open(fileobj=out, mode="w:gz", compresslevel=4) as t:
+            info = tarfile.TarInfo("database.sql")
+            info.size, info.mtime = len(data), 1762053240
+            t.addfile(info, io.BytesIO(data))
+    return out.getvalue()
 
 
 def create_app(cfg=None):
@@ -156,7 +186,7 @@ def create_app(cfg=None):
         tag("T1213" if kind in PEOPLE_KINDS else "T1552.001")
         return dump_id, rows
 
-    def people_file(kind, mimetype, gz=False, filename=None):
+    def people_file(kind, mimetype, packed=None, filename=None):
         """Serve one customer file, unless today's transfer budget is used up."""
         if request.method == "HEAD":
             return Response("", mimetype=mimetype)   # nothing taken, so nothing issued
@@ -167,8 +197,8 @@ def create_app(cfg=None):
         dump_id, rows = issue(kind)
         args = (store, dump_id, cfg, rows) if kind == "sql" else (store, dump_id, rows)
         data = "".join(PEOPLE_KINDS[kind](*args)).encode()
-        if gz:
-            data = gzip.compress(data, compresslevel=4)
+        if packed:
+            data = pack(data, packed)
         state.add_usage(request.remote_addr, len(data))
         resp = Response(data, mimetype=mimetype)
         # nginx logs these next to "did the whole file arrive", then hides them.
@@ -509,13 +539,17 @@ def create_app(cfg=None):
             return Response(body, mimetype="text/plain")
         if path in SQL_PATHS:
             return people_file("sql", "application/sql")
-        if path == BACKUP_GZ:
-            return people_file("sql", "application/gzip", gz=True)
+        if path in PACKED_SQL_PATHS:
+            how = PACKED_SQL_PATHS[path]
+            return people_file("sql", PACKED_MIME[how], packed=how)
         if path in CSV_PATHS:
             return people_file(CSV_PATHS[path], "text/csv")
         listings = {
             "/wp-content/uploads/": [("2024/", "2024-12-30 09:12", "-"), ("2025/", "2025-11-01 18:40", "-"),
                                      ("backups/", "2025-11-02 03:14", "-"), ("wc-exports/", "2025-11-02 08:02", "-")],
+            "/wp-snapshots/": [("database.sql", "2025-11-02 03:14", "11M")],
+            "/backup/": [("backup.sql", "2025-11-02 03:14", "11M")],
+            "/backups/": [("backup.sql", "2025-11-02 03:14", "11M")],
             "/wp-content/uploads/backups/": [("copperwick-db-2025-11-02.sql.gz", "2025-11-02 03:14", "3.1M")],
             "/wp-content/uploads/wc-exports/": [("customer-export-2025-11-02.csv", "2025-11-02 08:02", "3.1M"),
                                                 ("newsletter-audience-2025-10-28.csv", "2025-10-28 16:20", "1.7M"),

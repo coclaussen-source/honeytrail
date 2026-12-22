@@ -120,4 +120,5 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 #reputation .barlist { margin-top: 12px; }
 .flood h2 { font-size: 15px; font-weight: 600; margin: 0; color: var(--text-secondary); }
 .flood-n { font-size: 56px; line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; margin: 4px 0; }
+.flood { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px 32px; }
 .flood .note { margin: 0; }

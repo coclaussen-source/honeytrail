@@ -9,6 +9,8 @@ import os
 import re
 import subprocess
 import sys
+import tarfile
+import zipfile
 
 import pytest
 
@@ -16,7 +18,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from honeytrail import attack  # noqa: E402
-from honeytrail.app import create_app  # noqa: E402
+from honeytrail.app import PACKED_SQL_PATHS, SQL_PATHS, create_app  # noqa: E402
 from honeytrail.config import Config  # noqa: E402
 from honeytrail.datagen import Store, phpass_hash, planted_secrets  # noqa: E402
 from honeytrail.eventlog import password_fields  # noqa: E402
@@ -116,6 +118,36 @@ def test_all_customer_files_flood_and_trace(env):
         dump = ext["state"].dump_for_marker(next(e for e in emails if e[0] != "o"))
         assert ext["state"].dump_info(dump)["ip"] == ip
     assert ext["state"].people_released() == 5 * cfg.flood_per_dump
+
+
+def test_packed_dumps_and_guessable_names_flood_too(env):
+    client, ext, cfg, events = env
+    for i, (path, how) in enumerate([*PACKED_SQL_PATHS.items(), *((p, None) for p in SQL_PATHS)]):
+        r = client.get(path, environ_base={"REMOTE_ADDR": f"203.0.113.{i}"})
+        assert r.status_code == 200 and r.headers["X-Ht-People"] == str(cfg.flood_per_dump), path
+        if how == "gz":
+            body = gzip.decompress(r.data)
+        elif how == "zip":
+            body = zipfile.ZipFile(io.BytesIO(r.data)).read("database.sql")
+        elif how == "tgz":
+            body = tarfile.open(fileobj=io.BytesIO(r.data)).extractfile("database.sql").read()
+        else:
+            body = r.data
+        assert body.startswith(b"-- MySQL dump") and len(body) > 10000, path
+    # nginx slows big files down by extension, so every name must be covered.
+    conf = open(os.path.join(ROOT, "deploy", "nginx.conf")).read()
+    slow = re.search(r"location ~\* (\S+) \{", conf).group(1)
+    assert all(re.search(slow, p) for p in [*PACKED_SQL_PATHS, *SQL_PATHS])
+    for folder in ("/wp-snapshots/", "/backup/", "/backups/"):
+        name = re.findall(r'<a href="([^".]+\.sql)"', client.get(folder).data.decode())[0]
+        assert folder + name in SQL_PATHS
+
+
+def test_one_scanner_trying_many_names_is_one_download(env):
+    client, ext, cfg, events = env
+    for p in ("/backup.sql", "/dump.zip", "/site.tar.gz", "/wp-snapshots/database.sql"):
+        client.get(p, environ_base={"REMOTE_ADDR": "203.0.113.9"})
+    assert [e["new_dump"] for e in events("loot_issued")] == [True, False, False, False]
 
 
 def test_transfer_caps_and_head_requests(env):
