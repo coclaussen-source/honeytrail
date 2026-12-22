@@ -40,7 +40,8 @@ install -m 644 $APP/deploy/cwagent.json /opt/aws/amazon-cloudwatch-agent/etc/ama
 for unit in honeytrail.service honeytrail-stats.service honeytrail-stats.timer \
             honeytrail-archive.service honeytrail-archive.timer \
             honeytrail-geoip.service honeytrail-geoip.timer \
-            honeytrail-report.service honeytrail-report.timer; do
+            honeytrail-report.service honeytrail-report.timer \
+            honeytrail-cert.service honeytrail-cert.timer; do
   install -m 644 $APP/deploy/systemd/$unit /etc/systemd/system/$unit
 done
 
@@ -52,7 +53,8 @@ systemctl daemon-reload
 systemctl enable --now nftables
 systemctl enable --now honeytrail honeytrail-cowrie
 systemctl enable --now nginx
-systemctl enable --now honeytrail-stats.timer honeytrail-archive.timer honeytrail-geoip.timer honeytrail-report.timer
+systemctl enable --now honeytrail-stats.timer honeytrail-archive.timer honeytrail-geoip.timer honeytrail-report.timer honeytrail-cert.timer
+bash $APP/deploy/cert.sh || echo "certificate step skipped"
 /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -s \
   -c file:/opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json
 echo "honeytrail bootstrap done"

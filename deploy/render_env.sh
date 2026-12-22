@@ -16,6 +16,11 @@ if [ -z "$SECRET" ]; then
   exit 1
 fi
 SITE_URL=$(get site_url); SITE_URL=${SITE_URL:-http://$PUBLIC_IP}
+# Once the shop's domain has a real certificate, the shop calls itself by that name.
+SHOP_DOMAIN=$(get shop_domain)
+if [ -n "$SHOP_DOMAIN" ] && [ -f /etc/letsencrypt/live/shop/fullchain.pem ]; then
+  SITE_URL=https://$SHOP_DOMAIN
+fi
 umask 077
 cat > /etc/honeytrail/env <<EOT
 HT_SECRET=$SECRET

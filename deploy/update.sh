@@ -23,7 +23,8 @@ install -m 644 $APP/deploy/logrotate.conf /etc/logrotate.d/honeytrail
 for unit in honeytrail.service honeytrail-stats.service honeytrail-stats.timer \
             honeytrail-archive.service honeytrail-archive.timer \
             honeytrail-geoip.service honeytrail-geoip.timer \
-            honeytrail-report.service honeytrail-report.timer; do
+            honeytrail-report.service honeytrail-report.timer \
+            honeytrail-cert.service honeytrail-cert.timer; do
   install -m 644 $APP/deploy/systemd/$unit /etc/systemd/system/$unit
 done
 bash $APP/deploy/render_env.sh
@@ -33,4 +34,6 @@ systemctl enable honeytrail-cowrie honeytrail-report.timer
 systemctl restart honeytrail-cowrie
 systemctl start honeytrail-report.timer
 nginx -t && systemctl reload nginx
+systemctl enable --now honeytrail-cert.timer
+bash $APP/deploy/cert.sh || echo "certificate step failed; still serving the current one"
 echo "updated to $(git -C $APP rev-parse --short HEAD)"

@@ -1,0 +1,7 @@
+[Unit]
+Description=Get or renew the shop's HTTPS certificate
+After=network-online.target nginx.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/honeytrail/deploy/cert.sh
