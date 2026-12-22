@@ -51,13 +51,21 @@ function duration(mins) {
 }
 
 // --- KPI row ------------------------------------------------------------------
+function flood(s) {
+  const t = s.totals, m = s.method;
+  document.getElementById("flood-n").textContent = fmt.format(t.fake_people_released || 0);
+  document.getElementById("flood-sub").textContent =
+    fmt.format(t.people_files_completed || 0) + " finished downloads (" + fmt.format(t.people_files_started || 0) + " started). " +
+    "Every download holds " + fmt.format(m.people_per_download || 0) + " people who exist nowhere else.";
+}
+
 function kpis(s) {
   const t = s.totals, root = document.getElementById("kpis");
   const tiles = [
     ["Requests", fmt.format(t.requests), fmt.format(t.unique_ips) + " different IPs"],
     ["Countries", fmt.format(t.countries), "by IP location"],
     ["Login attempts", fmt.format(t.login_attempts), fmt.format(t.fake_logins_succeeded) + " got into the fake admin"],
-    ["Fake records taken", fmt.format(t.fake_records_taken), fmt.format(t.downloads) + " downloads"],
+    ["Config files stolen", fmt.format(t.config_files_taken || 0), "each with its own planted passwords"],
     ["Tracker hits", fmt.format(t.tracker_hits), fmt.format(t.tracker_hits_high) + " high confidence"],
     ["First request after launch", duration(t.minutes_to_first_request), "time until anyone found it"],
   ];
@@ -316,7 +324,7 @@ function mail(s) {
   const grid = el("div", { class: "compare" });
   const tile = (label, value, sub) => { const k = el("div", { class: "kpi" }); k.append(el("div", { class: "label" }, label), el("div", { class: "value" }, value), el("div", { class: "sub" }, sub)); return k; };
   grid.append(
-    tile("Published addresses getting mail", (rate.published * 100).toFixed(2) + "%", fmt.format(hit.stable || 0) + " of " + fmt.format(s.method.customers)),
+    tile("Published addresses getting mail", (rate.published * 100).toFixed(2) + "%", fmt.format(hit.marker || 0) + " of " + fmt.format(m.published_addresses || 0)),
     tile("Control addresses getting mail", (rate.control * 100).toFixed(2) + "%", fmt.format(hit.control || 0) + " of " + fmt.format(s.method.control_addresses)),
   );
   root.appendChild(grid);
@@ -344,7 +352,7 @@ async function main() {
   document.getElementById("m-path").textContent = s.method.min_ips_to_publish_path;
   document.getElementById("m-cred").textContent = s.method.min_ips_to_publish_credential;
   if (s.method.min_ips_to_publish_command) document.getElementById("m-cmd").textContent = s.method.min_ips_to_publish_command;
-  kpis(s); hourly(s); trackers(s); mail(s); lists(s); campaigns(s); reputation(s); ssh(s);
+  flood(s); kpis(s); hourly(s); trackers(s); mail(s); lists(s); campaigns(s); reputation(s); ssh(s);
   await map(s);
 }
 main();

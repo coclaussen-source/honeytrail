@@ -22,18 +22,27 @@ from xml.sax.saxutils import escape as xml_escape
 
 from defusedxml import ElementTree as SafeET
 from flask import (Flask, Response, abort, g, redirect, render_template, request, send_from_directory,
-                   session, stream_with_context)
+                   session)
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import attack
 from .config import load as load_config
-from .datagen import Store, planted_secrets, render_csv, render_sql
+from .datagen import Store, planted_secrets, render_csv, render_newsletter, render_orders, render_sql
 from .eventlog import EventLog, clean, password_fields
 from .state import State
 
 BACKUP_GZ = "/wp-content/uploads/backups/copperwick-db-2025-11-02.sql.gz"
 SQL_PATHS = {"/backup.sql", "/db.sql", "/database.sql", "/dump.sql", "/wp-content/backup.sql",
              "/wp-content/uploads/backup.sql", "/copperwick.sql", "/wordpress.sql"}
+CSV_PATHS = {
+    "/customers.csv": "csv", "/export.csv": "csv", "/users.csv": "csv",
+    "/wp-content/uploads/wc-exports/customer-export-2025-11-02.csv": "csv",
+    "/subscribers.csv": "newsletter", "/newsletter.csv": "newsletter",
+    "/wp-content/uploads/wc-exports/newsletter-audience-2025-10-28.csv": "newsletter",
+    "/orders.csv": "orders",
+    "/wp-content/uploads/wc-exports/orders-2025.csv": "orders",
+}
+PEOPLE_KINDS = {"sql": render_sql, "csv": render_csv, "newsletter": render_newsletter, "orders": render_orders}
 SECRET_PATHS = {"/.env", "/.env.bak", "/.env.old", "/.env.production", "/wp-config.php.bak",
                 "/wp-config.php.old", "/wp-config.php.save", "/wp-config.php~", "/wp-config.php.orig",
                 "/wp-config.bak", "/wp-config.old", "/wp-config.txt", "/wp-config.php.txt"}
@@ -131,19 +140,48 @@ def create_app(cfg=None):
         """Hand out a fake download and remember exactly what was in it."""
         dump_id, new = state.get_or_create_dump(request.remote_addr, kind, request.path, cfg.dump_reuse_seconds)
         fields = {"dump_id": dump_id, "kind": kind, "new_dump": new}
-        if kind in ("sql", "csv"):
-            markers = store.markers_for(dump_id)
+        rows = None
+        if kind in PEOPLE_KINDS:
+            rows = store.rows_for(dump_id)
             if new:
-                state.record_markers(dump_id, [m.email for m in markers])
-            fields["markers"] = len(markers)
-            fields["rows"] = len(store.customers)
+                state.record_people(dump_id, [c.email for c in rows if c.kind == "marker"])
+            fields["rows"] = cfg.flood_per_dump
         if kind == "secrets":
             sec = planted_secrets(cfg.secret, dump_id)
             if new:
                 state.record_secrets(dump_id, {k: v for k, v in sec.items() if not k.endswith("_KEY")})
         emit("loot_issued", **fields)
-        tag("T1213" if kind in ("sql", "csv") else "T1552.001")
-        return dump_id
+        tag("T1213" if kind in PEOPLE_KINDS else "T1552.001")
+        return dump_id, rows
+
+    def people_file(kind, mimetype, gz=False, filename=None):
+        """Serve one customer file, unless today's transfer budget is used up."""
+        if request.method == "HEAD":
+            return Response("", mimetype=mimetype)   # nothing taken, so nothing issued
+        total, mine = state.usage_today(request.remote_addr)
+        if total >= cfg.daily_bytes or mine >= cfg.downloads_per_ip:
+            emit("loot_capped", kind=kind, reason="daily" if total >= cfg.daily_bytes else "per_ip")
+            return Response("Service Unavailable", 503, mimetype="text/plain", headers={"Retry-After": "86400"})
+        dump_id, rows = issue(kind)
+        args = (store, dump_id, cfg, rows) if kind == "sql" else (store, dump_id, rows)
+        data = "".join(PEOPLE_KINDS[kind](*args)).encode()
+        if gz:
+            data = gzip.compress(data, compresslevel=4)
+        state.add_usage(request.remote_addr, len(data))
+        resp = Response(data, mimetype=mimetype)
+        # nginx logs these next to "did the whole file arrive", then hides them.
+        resp.headers["X-Ht-People"] = str(cfg.flood_per_dump)
+        resp.headers["X-Ht-Dump"] = dump_id
+        if filename:
+            resp.headers["Content-Disposition"] = f"attachment; filename={filename}"
+        return resp
+
+    @app.get("/robots.txt")
+    def robots():
+        # Real robots.txt files leak folders like these all the time.
+        return Response("User-agent: *\nDisallow: /wp-admin/\nAllow: /wp-admin/admin-ajax.php\n"
+                        "Disallow: /wp-content/uploads/backups/\nDisallow: /wp-content/uploads/wc-exports/\n",
+                        mimetype="text/plain")
 
     # ------------------------------------------------------------ middleware
     @app.before_request
@@ -422,23 +460,27 @@ def create_app(cfg=None):
         if request.method not in ("GET", "HEAD"):
             abort(404)
         if path in SECRET_PATHS:
-            dump_id = issue("secrets")
+            dump_id, _ = issue("secrets")
             sec = planted_secrets(cfg.secret, dump_id)
             tpl = "env.txt" if path.startswith("/.env") else "wp-config.txt"
             body = render_template(tpl, cfg=cfg, s=sec, domain=store.domains[0])
             return Response(body, mimetype="text/plain")
         if path in SQL_PATHS:
-            dump_id = issue("sql")
-            return Response(stream_with_context(render_sql(store, dump_id, cfg)), mimetype="application/sql")
+            return people_file("sql", "application/sql")
         if path == BACKUP_GZ:
-            dump_id = issue("sql")
-            data = gzip.compress("".join(render_sql(store, dump_id, cfg)).encode(), compresslevel=6)
-            return Response(data, mimetype="application/gzip")
-        if path in ("/wp-content/uploads/", "/wp-content/uploads/backups/"):
-            return render_template("index_of.html", path=path,
-                                   entries=[("2024/", "2024-12-30 09:12", "-"), ("2025/", "2025-11-01 18:40", "-"),
-                                            ("backups/", "2025-11-02 03:14", "-")] if path.endswith("uploads/") else
-                                   [("copperwick-db-2025-11-02.sql.gz", "2025-11-02 03:14", "2.1M")])
+            return people_file("sql", "application/gzip", gz=True)
+        if path in CSV_PATHS:
+            return people_file(CSV_PATHS[path], "text/csv")
+        listings = {
+            "/wp-content/uploads/": [("2024/", "2024-12-30 09:12", "-"), ("2025/", "2025-11-01 18:40", "-"),
+                                     ("backups/", "2025-11-02 03:14", "-"), ("wc-exports/", "2025-11-02 08:02", "-")],
+            "/wp-content/uploads/backups/": [("copperwick-db-2025-11-02.sql.gz", "2025-11-02 03:14", "3.1M")],
+            "/wp-content/uploads/wc-exports/": [("customer-export-2025-11-02.csv", "2025-11-02 08:02", "3.1M"),
+                                                ("newsletter-audience-2025-10-28.csv", "2025-10-28 16:20", "1.7M"),
+                                                ("orders-2025.csv", "2025-11-02 08:02", "4.1M")],
+        }
+        if path in listings:
+            return render_template("index_of.html", path=path, entries=listings[path])
         abort(404)
 
     # ------------------------------------------------------------ fake admin
@@ -470,9 +512,7 @@ def create_app(cfg=None):
         if r := require_login():
             return r
         if request.args.get("page") == "wc-customers" and request.args.get("action") == "export":
-            dump_id = issue("csv")
-            return Response(stream_with_context(render_csv(store, dump_id)), mimetype="text/csv",
-                            headers={"Content-Disposition": "attachment; filename=customer-export-2025-11-02.csv"})
+            return people_file("csv", "text/csv", filename="customer-export-2025-11-02.csv")
         return render_template("admin/customers.html", cfg=cfg, user=session["user"], total=len(store.customers))
 
     @app.route("/wp-admin/plugin-install.php", methods=["GET", "POST"])

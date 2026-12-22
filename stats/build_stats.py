@@ -326,6 +326,31 @@ def top(counter, ips_by_key, min_ips, n=10, label_fn=safe):
     return rows
 
 
+PEOPLE_KINDS = ("sql", "csv", "newsletter", "orders")
+
+
+def released(patterns, launch, mine):
+    """Fake people who really left the server, from the nginx log.
+
+    The app knows which file it handed over; only nginx knows whether the last
+    byte arrived. A download counts once, and only if it finished.
+    """
+    dumps, last = {}, None
+    for e in read_events(patterns):
+        if not e.get("dump") or e.get("done") != "OK" or e.get("status") != 200:
+            continue
+        ts = parse_ts(e["ts"]) if e.get("ts") else None
+        if (launch and ts and ts < launch) or is_ignored(e.get("ip") or "", mine):
+            continue
+        try:
+            dumps[e["dump"]] = int(e.get("people") or 0)
+        except ValueError:
+            continue
+        last = max(last, ts) if last and ts else ts or last
+    return {"people": sum(dumps.values()), "files": len(dumps),
+            "last_at": last.isoformat(timespec="seconds").replace("+00:00", "Z") if last else None}
+
+
 def ignored_networks(text):
     """HT_IGNORE_IPS: the owner's own addresses (comma-separated IPs or CIDRs)."""
     return [ipaddress.ip_network(x.strip(), strict=False) for x in (text or "").split(",") if x.strip()]
@@ -378,7 +403,7 @@ def build(args, cfg):
     countries, country_names = Counter(), {}
     asns, asn_names = Counter(), {}
     places = defaultdict(lambda: {"n": 0, "ips": set()})
-    loot_new, loot_kind, records_taken = 0, Counter(), 0
+    loot_new, loot_kind = Counter(), Counter()
     logins, login_ok = 0, 0
     uploads, pingbacks = 0, 0
     tracker_rows = []
@@ -450,8 +475,7 @@ def build(args, cfg):
         elif ev == "loot_issued":
             loot_kind[e.get("kind")] += 1
             if e.get("new_dump"):
-                loot_new += 1
-                records_taken += e.get("rows", 0) or 0
+                loot_new["people" if e.get("kind") in PEOPLE_KINDS else "config"] += 1
         elif ev == "upload_attempt":
             uploads += 1
         elif ev == "pingback_attempt":
@@ -470,6 +494,7 @@ def build(args, cfg):
                     row["hours_after_theft"] = round((ts - issued).total_seconds() / 3600, 1)
             tracker_rows.append(row)
 
+    flood = released(getattr(args, "access_log", None) or [], launch, mine)
     mail = build_mail(args, cfg, dumps_state, geo)
     tracker_rows.extend(mail.pop("_tracker_rows"))
     tracker_rows.extend(ssh_tracker_rows(ssh, cfg, args.state, dumps_state, geo))
@@ -500,8 +525,9 @@ def build(args, cfg):
         "shop_name": cfg.shop_name,
         "totals": {
             "requests": requests, "unique_ips": len(ips), "countries": len([c for c in countries if c != "??"]),
-            "login_attempts": logins, "fake_logins_succeeded": login_ok, "downloads": loot_new,
-            "fake_records_taken": records_taken, "upload_attempts": uploads, "pingback_attempts": pingbacks,
+            "login_attempts": logins, "fake_logins_succeeded": login_ok, "downloads": sum(loot_new.values()),
+            "fake_people_released": flood["people"], "people_files_completed": flood["files"],
+            "people_files_started": loot_new["people"], "config_files_taken": loot_new["config"], "upload_attempts": uploads, "pingback_attempts": pingbacks,
             "tracker_hits": len(tracker_rows),
             "tracker_hits_high": len([r for r in tracker_rows if r.get("confidence") == "high"]),
             "minutes_to_first_request": first_attack_min,
@@ -534,7 +560,7 @@ def build(args, cfg):
             "min_ips_to_publish_command": MIN_IPS_COMMAND,
             "min_ips_for_campaign": MIN_IPS_CAMPAIGN,
             "customers": cfg.customers, "control_addresses": cfg.control_addresses,
-            "markers_per_download": cfg.markers_per_dump,
+            "people_per_download": cfg.flood_per_dump,
         },
     }
 
@@ -547,7 +573,8 @@ def build_mail(args, cfg, dumps_state, geo):
         out["rate_per_address"] = None
         return out
     store = Store(cfg)
-    marker_lookup = State(args.state).marker_map() if args.state and os.path.exists(args.state) else {}
+    state = State(args.state) if args.state and os.path.exists(args.state) else None
+    published = state.people_released() if state else 0
     hit_addresses = defaultdict(set)
     for name in sorted(os.listdir(args.mail_dir)):
         try:
@@ -556,7 +583,7 @@ def build_mail(args, cfg, dumps_state, geo):
             continue
         out["received"] += 1
         for rcpt in m.get("recipients", []):
-            kind, detail = store.classify_email(rcpt, marker_lookup)
+            kind, detail = store.classify_email(rcpt, state.dump_for_marker if state else None)
             if kind == "foreign":
                 continue
             out["by_kind"][kind] += 1
@@ -573,10 +600,11 @@ def build_mail(args, cfg, dumps_state, geo):
                         row["hours_after_theft"] = round(
                             (parse_ts(m["received_at"]) - issued).total_seconds() / 3600, 1)
                 out["_tracker_rows"].append(row)
-    stable_rate = len(hit_addresses["stable"]) / max(cfg.customers, 1)
+    stable_rate = len(hit_addresses["marker"]) / published if published else 0
     control_rate = len(hit_addresses["control"]) / max(cfg.control_addresses, 1)
     out["by_kind"] = dict(out["by_kind"])
     out["addresses_hit"] = {k: len(v) for k, v in hit_addresses.items()}
+    out["published_addresses"] = published
     out["rate_per_address"] = {
         "published": round(stable_rate, 5), "control": round(control_rate, 5),
         # How many times more often a published address gets mail than one never published.
@@ -589,6 +617,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--events", nargs="+", default=["var/events.jsonl"],
                     help="event files or globs; include the SSH log (ssh.jsonl*) too")
+    ap.add_argument("--access-log", nargs="*", default=[], help="nginx JSON logs, to count finished downloads")
     ap.add_argument("--state", default="var/state.sqlite3")
     ap.add_argument("--mail-dir", default="var/mail-events")
     ap.add_argument("--mail-s3", default=None)

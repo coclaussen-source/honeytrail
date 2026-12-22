@@ -29,6 +29,7 @@ def make_cfg(tmp_path, **over):
     cfg.secret = "test-secret"
     cfg.trap_domains = [DOMAIN]
     cfg.customers = 2000
+    cfg.flood_per_dump = 1000
     cfg.control_addresses = 300
     cfg.canary_accounts = 20
     cfg.event_log = str(tmp_path / "events.jsonl")
@@ -82,15 +83,62 @@ def test_controls_never_appear_in_any_download(tmp_path):
         assert not controls & {c.email for c in store.rows_for(dump)}
 
 
-def test_markers_unique_per_download(tmp_path):
+def test_every_download_is_brand_new_people(tmp_path):
     store = Store(make_cfg(tmp_path))
-    m1 = {c.email for c in store.markers_for("dumpone")}
-    m2 = {c.email for c in store.markers_for("dumptwo")}
-    assert len(m1) == store.cfg.markers_per_dump
-    assert not m1 & m2
-    assert {c.email for c in store.markers_for("dumpone")} == m1, "same dump id rebuilds the same markers"
-    rows = store.rows_for("dumpone")
-    assert len(rows) == len(store.customers), "markers replace rows; the count stays realistic"
+    one, two = store.rows_for("dumpone"), store.rows_for("dumptwo")
+    new1 = {c.email for c in one if c.kind == "marker"}
+    new2 = {c.email for c in two if c.kind == "marker"}
+    assert len(new1) == len(new2) == store.cfg.flood_per_dump
+    assert not new1 & new2, "no fake person appears in two downloads"
+    assert not new1 & {c.email for c in store.customers}
+    assert [c.email for c in store.rows_for("dumpone")] == [c.email for c in one], "same dump id rebuilds the same people"
+    assert {c.email for c in store.canaries} <= {c.email for c in one}, "crackable accounts are in every download"
+    assert len({c.id for c in one}) == len(one) and len({c.login for c in one}) == len(one)
+    for c in one:
+        assert c.email.endswith("@" + DOMAIN) and re.fullmatch(r"\(\d{3}\) 555-01\d\d", c.phone)
+
+
+def test_fake_hashes_have_the_right_shape(tmp_path):
+    for c in Store(make_cfg(tmp_path)).flood_for("x")[:300]:
+        assert re.fullmatch(r"\$P\$B[./0-9A-Za-z]{30}|\$wp\$2y\$10\$[./0-9A-Za-z]{53}", c.pass_hash)
+
+
+def test_all_customer_files_flood_and_trace(env):
+    client, ext, cfg, events = env
+    for i, p in enumerate(["/customers.csv", "/orders.csv", "/newsletter.csv", "/backup.sql",
+                           "/wp-content/uploads/backups/copperwick-db-2025-11-02.sql.gz"]):
+        ip = f"203.0.113.{i}"
+        r = client.get(p, environ_base={"REMOTE_ADDR": ip})
+        body = gzip.decompress(r.data).decode() if p.endswith(".gz") else r.data.decode()
+        emails = {e for e in re.findall(r"[\w.]+@" + re.escape(DOMAIN), body)} - set(ext["store"].by_email)
+        assert len(emails) >= cfg.flood_per_dump and r.headers["X-Ht-People"] == str(cfg.flood_per_dump)
+        assert not emails & set(ext["store"].controls)
+        dump = ext["state"].dump_for_marker(next(e for e in emails if e[0] != "o"))
+        assert ext["state"].dump_info(dump)["ip"] == ip
+    assert ext["state"].people_released() == 5 * cfg.flood_per_dump
+
+
+def test_transfer_caps_and_head_requests(env):
+    client, ext, cfg, events = env
+    assert client.head("/backup.sql").status_code == 200
+    assert not events("loot_issued"), "a HEAD request takes nothing"
+    cfg.downloads_per_ip = 2
+    codes = [client.get("/customers.csv", environ_base={"REMOTE_ADDR": "203.0.113.1"}).status_code for _ in range(3)]
+    assert codes == [200, 200, 503]
+    cfg.daily_bytes = 1
+    assert client.get("/customers.csv", environ_base={"REMOTE_ADDR": "203.0.113.2"}).status_code == 503
+    assert client.get("/.env", environ_base={"REMOTE_ADDR": "203.0.113.2"}).status_code == 200
+
+
+def test_released_counts_only_finished_downloads_once(tmp_path):
+    from stats.build_stats import released
+    base = {"ts": "2026-12-23T00:00:00+00:00", "ip": "203.0.113.5", "status": 200, "people": "25000"}
+    rows = [{**base, "dump": "a", "done": "OK"}, {**base, "dump": "a", "done": "OK"}, {**base, "dump": "b", "done": ""},
+            {**base, "dump": "c", "done": "OK", "ip": "127.0.0.1"}, {**base, "dump": "", "people": "", "done": "OK"}]
+    p = tmp_path / "access.jsonl"
+    p.write_text("\n".join(json.dumps(r) for r in rows))
+    out = released([str(p)], None, [])
+    assert out["people"] == 25000 and out["files"] == 1
 
 
 def test_canary_hashes_are_real_wordpress_hashes(tmp_path):
@@ -197,7 +245,8 @@ def test_each_downloader_gets_different_secrets(env):
 def test_marker_account_login_traces_to_download(env):
     client, ext, cfg, events = env
     client.get("/backup.sql", environ_base={"REMOTE_ADDR": "203.0.113.50"})
-    marker = next(iter(ext["state"].marker_map()))
+    dump = next(iter(ext["state"].all_dumps()))
+    marker = ext["store"].flood_for(dump)[0].email
     client.post("/wp-login.php", data={"log": marker, "pwd": "anything"})
     hit = [h for h in events("tracker_hit") if h["tracker"] == "marker_account_used"][-1]
     assert hit["issued_to_ip"] == "203.0.113.50"
@@ -215,10 +264,10 @@ def test_cracked_canary_detected(env):
 
 def test_email_classifier(tmp_path):
     store = Store(make_cfg(tmp_path))
-    marker = store.markers_for("zz")[0].email
+    marker = store.flood_for("zz")[0].email
     assert store.classify_email(store.customers[0].email)[0] == "stable"
     assert store.classify_email(store.controls[0])[0] == "control"
-    assert store.classify_email(marker, {marker: "zz"}) == ("marker", "zz")
+    assert store.classify_email(marker, {marker: "zz"}.get) == ("marker", "zz")
     assert store.classify_email(f"info@{DOMAIN}")[0] == "other_ours"
     assert store.classify_email("someone@gmail.com")[0] == "foreign"
 

@@ -34,7 +34,8 @@ stats = {
     "launch_at": (now - timedelta(days=7)).isoformat().replace("+00:00", "Z"),
     "shop_name": "Copperwick Candle Co.",
     "totals": {"requests": sum(h["n"] for h in hours), "unique_ips": 4213, "countries": 71, "login_attempts": 18342,
-               "fake_logins_succeeded": 37, "downloads": 64, "fake_records_taken": 1280000, "upload_attempts": 22,
+               "fake_logins_succeeded": 37, "downloads": 64, "fake_people_released": 1400000, "people_files_completed": 56, "people_files_started": 64,
+               "config_files_taken": 410, "upload_attempts": 22,
                "pingback_attempts": 140, "tracker_hits": 9, "tracker_hits_high": 6, "minutes_to_first_request": 11.5},
     "hourly": hours,
     "daily": [],
@@ -70,8 +71,8 @@ stats = {
         {"ts": (now - timedelta(hours=40)).isoformat().replace("+00:00", "Z"), "tracker": "customer_account_used", "confidence": "medium",
          "seen_from": "Vietnam", "source": "xmlrpc:wp.getUsersBlogs"},
     ]},
-    "mail": {"received": 212, "by_kind": {"stable": 140, "marker": 3, "control": 6, "other_ours": 63},
-             "addresses_hit": {"stable": 118, "control": 4, "marker": 3},
+    "mail": {"published_addresses": 1600000, "received": 212, "by_kind": {"stable": 0, "marker": 143, "control": 6, "other_ours": 63},
+             "addresses_hit": {"stable": 0, "control": 4, "marker": 118},
              "rate_per_address": {"published": 0.0059, "control": 0.002, "lift": 2.95}},
     "campaigns": [
         {"kind": "SSH commands", "label": "cd ~; chattr -ia .ssh; lockr -ia .ssh → cd ~ && rm -rf .ssh && mkdir .ssh && echo \"ssh-rsa AAAA…\" >> .ssh/authorized_keys → cat /proc/cpuinfo | grep name | wc -l",
@@ -102,7 +103,7 @@ stats = {
             "countries": [{"code": "CN", "name": "China", "n": 14200}, {"code": "US", "name": "United States", "n": 8100},
                           {"code": "NL", "name": "Netherlands", "n": 4100}]},
     "method": {"min_ips_to_publish_path": 3, "min_ips_to_publish_credential": 5, "min_ips_to_publish_command": 3, "customers": 20000,
-               "control_addresses": 2000, "markers_per_download": 25},
+               "control_addresses": 2000, "people_per_download": 25000},
 }
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "dashboard", "demo-stats.json")
 json.dump(stats, open(out, "w"), separators=(",", ":"))

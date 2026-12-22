@@ -118,3 +118,6 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .section-head h2 { font-size: 20px; margin: 0 0 4px; }
 .campaign { display: block; font-size: 13px; word-break: break-word; margin-top: 4px; }
 #reputation .barlist { margin-top: 12px; }
+.flood h2 { font-size: 15px; font-weight: 600; margin: 0; color: var(--text-secondary); }
+.flood-n { font-size: 56px; line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; margin: 4px 0; }
+.flood .note { margin: 0; }

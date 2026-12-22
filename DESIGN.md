@@ -30,7 +30,13 @@ There is no PHP and no database. The site is a small Flask app that answers like
 
 ## The fake data
 
-The data matches what a WooCommerce store holds: `wp_users` with password hashes, billing address and phone in `wp_usermeta`, and `wp_wc_customer_lookup`. There are 20,000 customers, a believable number for a small shop.
+The data matches what a WooCommerce store holds: `wp_users` with password hashes, billing address and phone in `wp_usermeta`, and `wp_wc_customer_lookup`. Each download holds 25,000 people invented for that download, plus the 100 canary accounts below.
+
+**Flood mode.** Fake data is only a nuisance to thieves if there's a lot of it and it can't be recognized as one list. So the list is never the same twice. A download is generated from the master secret and a random download ID: same ID, same people; new ID, all new people. The server keeps only a short hash of each address, enough to say which download it came from.
+
+* **What it costs:** a full SQL dump is about 10.5 MB. Customer files stop for the day at 3 GB (about 285 dumps), which keeps a month inside AWS's free 100 GB of outbound transfer. One IP can take 20 files a day, so one bot can't use up the cap.
+* **What is counted:** "fake people released" adds up downloads that nginx logged as fully delivered, once each. Unfinished ones are shown as started, not released.
+* **What it does not claim:** real leaks hold billions of records, so this won't measurably dilute the market. The question is whether thieves use the fakes at all.
 
 **Safety rules (each one is tested in `tests/`):**
 
@@ -40,19 +46,19 @@ The data matches what a WooCommerce store holds: `wp_users` with password hashes
 * City, state and ZIP are real; street number and street name are random.
 * Every value comes from the master secret through HMAC, so the public code can't predict the data, and the same secret always rebuilds it.
 
-**Known giveaways (accepted):** every customer uses one of our own email domains, and the phone block is the fiction range. A person who looks closely could tell. Automated tools that harvest and resell dumps don't check. We chose safety over realism here on purpose.
+**Known giveaways (accepted):** every customer uses one of our own email domains, and the phone block is the fiction range. Flood addresses always contain numbers, because each has to be unique across every download. The names on the fake admin's Users page don't match the export. A person who looks closely could tell. Automated tools that harvest and resell dumps don't check. We chose safety over realism here on purpose.
 
 ## Trackers
 
 | Tracker | Where it is planted | What a hit proves | Attribution |
 |---|---|---|---|
 | Planted secrets | DB/SMTP/recovery passwords in `.env` and `wp-config` backups, **unique per download** | someone took a stolen config file and tried what was in it | exact download (IP, time, path) |
-| Marker customers | 25 rows per download replaced with customers that exist **only in that download** | the dump was used (email received, or account tried at login) | exact download |
+| Flood customers | all 25,000 new people in a download exist **only in that download** | the dump was used (email received, or account tried at login) | exact download |
 | Canary passwords | 100 customers have old-style `$P$` hashes of weak passwords like `pumpkin1987` | someone **cracked** the hashes and used the result | the dataset, not one download |
-| Customer accounts | the 20,000 stable customers | the data was used somewhere | the dataset |
+| Listed accounts | customers shown on the fake admin's Users page | someone browsed the admin and tried them | the dataset |
 | AWS key | one Canarytokens AWS key in `.env` / `wp-config` | the key was tried against AWS | the file type (correlate by time with downloads) |
 
-**Control group:** 2,000 addresses are made exactly like customer addresses and never published anywhere. Spammers guess addresses on every domain, so mail to these measures background noise. A tracker email only counts as a finding if published addresses get mail clearly more often than control addresses. The dashboard shows both rates and their ratio.
+**Control group:** 2,000 addresses are made exactly like flood addresses and never published anywhere. Spammers guess addresses on every domain, so mail to these measures background noise. A tracker email only counts as a finding if published addresses get mail clearly more often than control addresses. The dashboard shows both rates and their ratio.
 
 **Reuse window:** the same IP asking for the same kind of file within an hour gets the same download back, so one scanner hammering `/.env` doesn't create thousands of tracker sets.
 

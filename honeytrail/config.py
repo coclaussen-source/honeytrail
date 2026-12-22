@@ -32,9 +32,16 @@ class Config:
     # Domain(s) you own for trap email addresses. All customer emails use them.
     trap_domains: list = field(default_factory=lambda: _list("HT_TRAP_DOMAINS", ["example.test"]))
 
-    customers: int = int(os.environ.get("HT_CUSTOMERS", "20000"))
+    customers: int = int(os.environ.get("HT_CUSTOMERS", "25100"))
     control_addresses: int = int(os.environ.get("HT_CONTROL_ADDRESSES", "2000"))
-    markers_per_dump: int = int(os.environ.get("HT_MARKERS_PER_DUMP", "25"))
+    # Flood mode: every download holds this many fake people who exist nowhere
+    # else, plus the canary accounts below.
+    flood_per_dump: int = int(os.environ.get("HT_FLOOD_PER_DUMP", "25000"))
+    # Most fake customer data generated per day (UTC). 3 GB a day is about 90 GB
+    # a month, inside AWS's free 100 GB of outbound transfer.
+    daily_bytes: int = int(os.environ.get("HT_DAILY_BYTES", "3000000000"))
+    # Customer files one IP can take per day, so one bot can't use up the cap.
+    downloads_per_ip: int = int(os.environ.get("HT_DOWNLOADS_PER_IP", "20"))
     canary_accounts: int = int(os.environ.get("HT_CANARY_ACCOUNTS", "100"))
 
     # Logins that "work". Any username in the first list with any password in

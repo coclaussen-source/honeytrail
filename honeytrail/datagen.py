@@ -137,6 +137,38 @@ def _local_part(rng, first, last):
     return f"{l}.{f}{rng.randrange(1, 100)}"
 
 
+def _numbered_local(rng, first, last):
+    """Mailbox names with numbers in them.
+
+    Every flood address has to be unique across every download ever made, or a
+    hit couldn't be traced to one of them. Plain "emma.hall" would repeat.
+    """
+    f, l = first.lower(), last.lower()
+    style = rng.randrange(6)
+    if style == 0:
+        return f"{f}.{l}{rng.randrange(100, 100000)}"
+    if style == 1:
+        return f"{f}{l}{rng.randrange(100, 100000)}"
+    if style == 2:
+        return f"{f}_{l}{rng.randrange(1000, 100000)}"
+    if style == 3:
+        return f"{f}{rng.choice('abcdefghjklmnprstw')}{l}{rng.randrange(1000, 10000)}"
+    if style == 4:
+        return f"{l}.{f}{rng.randrange(1000, 100000)}"
+    return f"{f}.{rng.choice('abcdefghjklmnprstw')}.{l}{rng.randrange(1955, 2010)}"
+
+
+_PHPASS_TR = str.maketrans(_STD64, ITOA64)
+
+
+def _fast_phpass(rng):
+    return "$P$B" + base64.b64encode(rng.randbytes(24)).decode()[:30].translate(_PHPASS_TR)
+
+
+def _fast_bcrypt(rng):
+    return "$wp$2y$10$" + _bcrypt64(rng.randbytes(16)) + _bcrypt64(rng.randbytes(23))
+
+
 def _person(rng, domains):
     first, last = rng.choice(W.FIRST_NAMES), rng.choice(W.LAST_NAMES)
     return first, last, _local_part(rng, first, last), rng.choice(domains)
@@ -207,58 +239,62 @@ class Store:
         self.controls = []
         for j in range(self.cfg.control_addresses):
             rng = rng_for(self.cfg.secret, f"control:{j}")
-            _, _, local, domain = _person(rng, self.domains)
-            email = f"{local}@{domain}"
+            # Built the same way as the flood addresses, so the comparison is fair.
+            first, last, _, domain = _person(rng, self.domains)
+            email = f"{_numbered_local(rng, first, last)}@{domain}"
             while email in self.by_email:
-                email = f"{local}{rng.randrange(10, 100)}@{domain}"
-                local = email.split("@")[0]
+                email = f"{_numbered_local(rng, first, last)}@{domain}"
             self.controls.append(email)
             self.by_email[email] = ("control", j)
 
-    # Per-download markers ------------------------------------------------------
-    def markers_for(self, dump_id: str) -> list[Customer]:
-        """Customers swapped into one download only. Same dump_id -> same markers."""
-        rng = rng_for(self.cfg.secret, f"positions:{dump_id}")
-        positions = rng.sample(range(len(self.customers)), min(self.cfg.markers_per_dump, len(self.customers)))
-        out = []
-        for k, pos in enumerate(positions):
-            r = rng_for(self.cfg.secret, f"marker:{dump_id}:{k}")
-            base = self.customers[pos]
+    # Flood: brand-new people for every download ---------------------------------
+    def flood_for(self, dump_id: str) -> list[Customer]:
+        """People who exist in this one download only. Same dump_id -> same people."""
+        rng = rng_for(self.cfg.secret, f"flood:{dump_id}")
+        n = self.cfg.flood_per_dump
+        span = (LAST_SIGNUP - FIRST_SIGNUP).total_seconds()
+        seen, out = set(), []
+        for i in range(n):
+            first, last = rng.choice(W.FIRST_NAMES), rng.choice(W.LAST_NAMES)
+            domain = rng.choice(self.domains)
             while True:
-                first, last, local, domain = _person(r, self.domains)
-                local = f"{local}{r.randrange(10, 100)}" if not local[-1].isdigit() else local
+                local = _numbered_local(rng, first, last)
                 email = f"{local}@{domain}"
-                if email not in self.by_email:
+                if email not in seen and email not in self.by_email:
                     break
-            street, city, state, zipc, phone = _address(r)
-            out.append(replace(base, first=first, last=last, email=email, login=local, address=street,
-                               city=city, state=state, postcode=zipc, phone=phone, kind="marker",
-                               canary_password="", pass_hash=random_wp_bcrypt(r)))
+            seen.add(email)
+            street, city, state, zipc, phone = _address(rng)
+            registered = FIRST_SIGNUP + timedelta(seconds=span * (i + rng.random()) / n)
+            last_active = min(registered + timedelta(days=rng.expovariate(1 / 240)), LAST_SIGNUP + timedelta(days=40))
+            orders = 1 + int(rng.expovariate(1 / 2.2))
+            old = registered < WP68_RELEASE and rng.random() < 0.8
+            out.append(Customer(0, first, last, email, local, street, city, state, zipc, phone, registered,
+                                last_active, orders, round(orders * rng.uniform(18, 96), 2),
+                                _fast_phpass(rng) if old else _fast_bcrypt(rng), "marker"))
         return out
 
     def rows_for(self, dump_id: str) -> list[Customer]:
-        rows = list(self.customers)
-        index = {c.id: n for n, c in enumerate(rows)}
-        for m in self.markers_for(dump_id):
-            rows[index[m.id]] = m
-        return rows
+        """Everyone in one download: its own new people plus the canary accounts."""
+        rows = sorted(self.flood_for(dump_id) + self.canaries, key=lambda c: c.registered)
+        return [replace(c, id=1001 + i) for i, c in enumerate(rows)]
 
     # Decoding ------------------------------------------------------------------
-    def classify_email(self, address: str, marker_lookup=None):
+    def classify_email(self, address: str, find_dump=None):
         """Return (kind, detail) for an address we may have planted.
 
         kind is stable | control | marker | other_ours | foreign.
-        marker_lookup maps marker email -> dump_id (from the state database).
+        find_dump(email) returns the dump_id that held it, or None (state database).
         """
         address = address.strip().lower()
         if "@" not in address:
             return "foreign", None
         domain = address.rsplit("@", 1)[1]
-        if marker_lookup and address in marker_lookup:
-            return "marker", marker_lookup[address]
         hit = self.by_email.get(address)
         if hit:
             return hit
+        dump_id = find_dump(address) if find_dump else None
+        if dump_id:
+            return "marker", dump_id
         if domain in [d.lower() for d in self.domains]:
             return "other_ours", None   # guessed address on our domain = dictionary spam
         return "foreign", None
@@ -299,9 +335,9 @@ def _dt(d: datetime) -> str:
     return d.strftime("%Y-%m-%d %H:%M:%S")
 
 
-def render_sql(store: Store, dump_id: str, cfg):
+def render_sql(store: Store, dump_id: str, cfg, rows=None):
     """mysqldump-style backup, streamed in chunks."""
-    rows = store.rows_for(dump_id)
+    rows = rows or store.rows_for(dump_id)
     admin_rng = rng_for(cfg.secret, "admins")
     owner_domain = store.domains[0]
     yield ("-- MySQL dump 10.13  Distrib 8.0.36, for Linux (x86_64)\n--\n"
@@ -368,9 +404,9 @@ def render_sql(store: Store, dump_id: str, cfg):
     yield "SET FOREIGN_KEY_CHECKS=1;\n-- Dump completed on 2025-11-02  3:14:07\n"
 
 
-def render_csv(store: Store, dump_id: str):
+def render_csv(store: Store, dump_id: str, rows=None):
     """WooCommerce customer export, as the fake admin's Export button gives it."""
-    rows = store.rows_for(dump_id)
+    rows = rows or store.rows_for(dump_id)
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["Customer ID", "First Name", "Last Name", "Email", "Phone", "Address 1", "City", "State",
@@ -383,3 +419,34 @@ def render_csv(store: Store, dump_id: str):
             w.writerow([c.id, c.first, c.last, c.email, c.phone, c.address, c.city, c.state, c.postcode, "US",
                         c.orders, f"{c.spent:.2f}", c.registered.date().isoformat(), c.last_active.date().isoformat()])
         yield buf.getvalue()
+
+
+def _csv_chunks(header, rows, line):
+    for start in range(0, max(len(rows), 1), 500):
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        if start == 0:
+            w.writerow(header)
+        for c in rows[start:start + 500]:
+            w.writerow(line(c))
+        yield buf.getvalue()
+
+
+def render_newsletter(store: Store, dump_id: str, rows=None):
+    """Email-marketing audience export."""
+    rows = rows or store.rows_for(dump_id)
+    return _csv_chunks(["Email Address", "First Name", "Last Name", "MEMBER_RATING", "OPTIN_TIME", "SOURCE"], rows,
+                       lambda c: [c.email, c.first, c.last, 1 + c.orders % 5, _dt(c.registered),
+                                  W.MARKETING_SOURCES[c.id % len(W.MARKETING_SOURCES)]])
+
+
+def render_orders(store: Store, dump_id: str, rows=None):
+    """Order history export: one recent order per customer."""
+    rows = rows or store.rows_for(dump_id)
+    items = ["Cedar & Smoke 8 oz", "Lake Erie Breeze 8 oz", "Cinnamon Orchard 12 oz", "Fresh Linen tin",
+             "Pumpkin Spice 12 oz", "Wax melts sampler"]
+    return _csv_chunks(["Order ID", "Order Date", "Status", "Customer", "Email", "Phone", "Ship To", "Item",
+                        "Order Total", "Payment Method"], rows,
+                       lambda c: [50000 + c.id, _dt(c.last_active), "completed", f"{c.first} {c.last}", c.email, c.phone,
+                                  f"{c.address}, {c.city}, {c.state} {c.postcode}", items[c.id % 6],
+                                  f"{c.spent / c.orders:.2f}", ("Credit card (Stripe)", "PayPal")[c.id % 3 == 0]])

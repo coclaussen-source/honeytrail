@@ -44,7 +44,9 @@ def build_report(s, now=None):
         f"{n(t.get('countries'))} countries)",
         f"Login attempts on the fake shop: {n(t.get('login_attempts'))}, "
         f"{n(t.get('fake_logins_succeeded'))} got into the fake admin",
-        f"Fake records taken: {n(t.get('fake_records_taken'))} in {n(t.get('downloads'))} downloads",
+        f"Fake people released: {n(t.get('fake_people_released'))} in {n(t.get('people_files_completed'))} finished "
+        f"downloads ({n(t.get('people_files_started'))} started)",
+        f"Fake config files taken: {n(t.get('config_files_taken'))}",
         f"SSH: {n(ssh.get('connections'))} connections, {n(ssh.get('login_attempts'))} logins tried, "
         f"{n(ssh.get('commands'))} commands typed, {n(ssh.get('download_attempts'))} download attempts (all blocked)",
         "",
