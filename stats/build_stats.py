@@ -25,13 +25,219 @@ from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from honeytrail.attack import TECHNIQUES  # noqa: E402
+from honeytrail.eventlog import pw_hmac, pw_key  # noqa: E402
 from honeytrail.config import load as load_config  # noqa: E402
 from honeytrail.datagen import Store  # noqa: E402
 from honeytrail.state import State  # noqa: E402
+from stats.reputation import Reputation, summarize  # noqa: E402
 
 _CTRL = re.compile(r"[\x00-\x1f\x7f]")
 MIN_IPS_PATH = 3
 MIN_IPS_CRED = 5
+MIN_IPS_COMMAND = 3
+MIN_IPS_CAMPAIGN = 3
+
+_RANDOM = [(re.compile(r"\b[0-9a-fA-F]{8,}\b"), "<hex>"), (re.compile(r"\d{4,}"), "<n>")]
+
+
+def normalize(s):
+    """Collapse random-looking parts so the same script from different bots matches."""
+    for rx, rep in _RANDOM:
+        s = rx.sub(rep, s)
+    return " ".join(s.split())[:120]
+
+
+class Campaigns:
+    """Group IPs that behave the same way: same first few web paths, or same first SSH commands.
+
+    Many IPs running one script usually means one botnet or one operator.
+    """
+
+    def __init__(self):
+        self.web = {}     # ip -> ordered distinct paths
+        self.ssh = {}     # ip -> first commands
+        self.first, self.last = {}, {}
+
+    def see(self, ip, ts):
+        if ts:
+            self.first[ip] = min(self.first.get(ip, ts), ts)
+            self.last[ip] = max(self.last.get(ip, ts), ts)
+
+    def web_path(self, ip, path):
+        seq = self.web.setdefault(ip, [])
+        p = normalize(path)
+        if len(seq) < 5 and p not in seq:
+            seq.append(p)
+
+    def ssh_cmd(self, ip, cmd):
+        seq = self.ssh.setdefault(ip, [])
+        if len(seq) < 3:
+            seq.append(normalize(cmd))
+
+    def result(self, geo, n=10):
+        groups = {}
+        for ip, seq in self.web.items():
+            if len(seq) >= 2:
+                groups.setdefault(("web requests", tuple(seq)), set()).add(ip)
+        for ip, seq in self.ssh.items():
+            if seq:
+                groups.setdefault(("SSH commands", tuple(seq)), set()).add(ip)
+        out = []
+        for (kind, seq), ips in groups.items():
+            if len(ips) < MIN_IPS_CAMPAIGN:
+                continue
+            looks = [geo.lookup(ip) for ip in ips]
+            countries = Counter(g["country_name"] for g in looks if g["country"] != "??")
+            firsts = [self.first[i] for i in ips if i in self.first]
+            lasts = [self.last[i] for i in ips if i in self.last]
+            out.append({
+                "kind": kind,
+                "label": defang(safe(" → ".join(seq), 240)),
+                "steps": len(seq),
+                "ips": len(ips),
+                "countries": len(countries),
+                "networks": len({g["asn"] for g in looks if g["asn"]}),
+                "top_country": safe(countries.most_common(1)[0][0], 60) if countries else None,
+                "first_seen": min(firsts).strftime("%Y-%m-%d") if firsts else None,
+                "last_seen": max(lasts).strftime("%Y-%m-%d") if lasts else None,
+            })
+        out.sort(key=lambda c: (-c["ips"], -c["steps"]))
+        return out[:n]
+
+_URL = re.compile(r"(?i)\b(?:http|ftp|tftp)(s?)://([^/\s:'\"]+)")
+_IPV4 = re.compile(r"\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b")
+
+
+def defang(s):
+    """Make attacker URLs and IPs unclickable before they go on a public page."""
+    s = _URL.sub(lambda m: "hxxp" + m.group(1) + "://" + m.group(2).replace(".", "[.]"), s)
+    return _IPV4.sub(r"\1.\2.\3[.]\4", s)
+
+
+def defang_host(h):
+    d = defang(h)
+    return d if "[.]" in d else d.replace(".", "[.]", 1)
+
+
+class SSHStats:
+    """Everything the fake SSH server saw."""
+
+    def __init__(self):
+        self.connections = 0
+        self.ips = set()
+        self.logins = self.logins_ok = 0
+        self.sessions_with_commands = set()
+        self.commands = 0
+        self.cmd, self.cmd_ips = Counter(), defaultdict(set)
+        self.users, self.user_ips = Counter(), defaultdict(set)
+        self.pws, self.pw_ips, self.pw_plain = Counter(), defaultdict(set), {}
+        self.downloads = self.uploads = self.tunnels = 0
+        self.dl_hosts, self.dl_host_ips = Counter(), defaultdict(set)
+        self.clients = Counter()
+        self.countries = Counter()
+        self.country_names = {}
+        self.login_rows = []   # (ts, ip, pw_hmac) for tracker matching
+
+    def add(self, e, ip, ts, geo):
+        ev = e.get("event")
+        if ev == "ssh_connect":
+            self.connections += 1
+            self.ips.add(ip)
+            g = geo.lookup(ip)
+            self.countries[g["country"]] += 1
+            self.country_names[g["country"]] = g["country_name"]
+        elif ev == "ssh_client":
+            v = safe(e.get("version"), 60)
+            if v:
+                self.clients[v] += 1
+        elif ev == "ssh_login":
+            self.logins += 1
+            self.logins_ok += 1 if e.get("success") else 0
+            u = (e.get("username") or "").strip()
+            if u:
+                self.users[u] += 1
+                self.user_ips[u].add(ip)
+            h = e.get("pw_hmac")
+            if h:
+                self.pws[h] += 1
+                self.pw_ips[h].add(ip)
+                if e.get("pw"):
+                    self.pw_plain[h] = e["pw"]
+                self.login_rows.append((e.get("ts"), ip, h))
+        elif ev == "ssh_command":
+            self.commands += 1
+            self.sessions_with_commands.add(e.get("session"))
+            c = " ".join((e.get("cmd") or "").split())[:100]
+            if c:
+                self.cmd[c] += 1
+                self.cmd_ips[c].add(ip)
+        elif ev == "ssh_download":
+            self.downloads += 1
+            m = re.match(r"(?i)[a-z]+://([^/:]+)", e.get("url") or "")
+            if m:
+                self.dl_hosts[m.group(1).lower()] += 1
+                self.dl_host_ips[m.group(1).lower()].add(ip)
+        elif ev == "ssh_upload":
+            self.uploads += 1
+        elif ev == "ssh_tunnel_request":
+            self.tunnels += 1
+
+    def summary(self):
+        return {
+            "connections": self.connections, "unique_ips": len(self.ips),
+            "login_attempts": self.logins, "fake_logins_succeeded": self.logins_ok,
+            "sessions_with_commands": len(self.sessions_with_commands), "commands": self.commands,
+            "download_attempts": self.downloads, "file_uploads": self.uploads, "tunnel_requests": self.tunnels,
+            "top_usernames": top(self.users, self.user_ips, MIN_IPS_CRED),
+            "top_passwords": [r for r in top(self.pws, self.pw_ips, MIN_IPS_CRED, n=50,
+                                             label_fn=lambda h: self.pw_plain.get(h, "")) if r["label"]][:10],
+            "top_commands": top(self.cmd, self.cmd_ips, MIN_IPS_COMMAND, label_fn=lambda c: defang(safe(c, 100))),
+            "download_hosts": top(self.dl_hosts, self.dl_host_ips, MIN_IPS_COMMAND,
+                                  label_fn=lambda h: defang_host(safe(h, 60))),
+            "clients": [{"label": k, "n": n} for k, n in self.clients.most_common(8)],
+            "countries": [{"code": c, "name": safe(self.country_names.get(c, c), 60), "n": n}
+                          for c, n in self.countries.most_common(12)],
+        }
+
+
+def ssh_tracker_rows(ssh, cfg, state_path, dumps_state, geo):
+    """Did anyone log in over SSH with a password they could only have got from us?
+
+    * a secret planted in one particular download (high confidence: those are random);
+    * the password of a canary customer account (low: they are weak by design, a
+      wordlist could hit one by chance);
+    * the fake shop admin's password (medium).
+    """
+    if not ssh.login_rows:
+        return []
+    key = pw_key(cfg.secret)
+    planted = {}
+    if state_path and os.path.exists(state_path):
+        for value, name, dump_id in State(state_path).all_secrets():
+            planted[pw_hmac(key, value)] = (name, dump_id)
+    canary = {pw_hmac(key, c.canary_password) for c in Store(cfg).canaries}
+    admin = {pw_hmac(key, p) for p in cfg.weak_passwords}
+    rows = []
+    for ts, ip, h in ssh.login_rows:
+        if h in planted:
+            name, dump_id = planted[h]
+            row = {"ts": ts, "tracker": "planted_secret_reused_ssh", "confidence": "high", "source": "ssh"}
+            d = dumps_state.get(dump_id)
+            if d:
+                issued = datetime.fromtimestamp(d["ts"], timezone.utc)
+                row["issued_from"] = geo.lookup(d["ip"])["country_name"]
+                row["issued_path"] = safe(d["path"], 60)
+                if ts:
+                    row["hours_after_theft"] = round((parse_ts(ts) - issued).total_seconds() / 3600, 1)
+        elif h in admin:
+            row = {"ts": ts, "tracker": "shop_admin_password_on_ssh", "confidence": "medium", "source": "ssh"}
+        elif h in canary:
+            row = {"ts": ts, "tracker": "canary_password_on_ssh", "confidence": "low", "source": "ssh"}
+        else:
+            continue
+        row["seen_from"] = geo.lookup(ip)["country_name"]
+        rows.append(row)
+    return rows
 
 
 def safe(s, limit=120):
@@ -140,6 +346,9 @@ def build(args, cfg):
     logins, login_ok = 0, 0
     uploads, pingbacks = 0, 0
     tracker_rows = []
+    ssh = SSHStats()
+    camps = Campaigns()
+    activity = Counter()
     dumps_state = {}
     if args.state and os.path.exists(args.state):
         dumps_state = State(args.state).all_dumps()
@@ -150,9 +359,22 @@ def build(args, cfg):
         # Our own setup checks (before launch, or from the server itself) are not attacks.
         if (launch and ts and ts < launch) or ip in ("127.0.0.1", "::1"):
             continue
+        if ev and ev.startswith("ssh_") and ip:
+            ssh.add(e, ip, ts, geo)
+            camps.see(ip, ts)
+            activity[ip] += 1
+            if ev == "ssh_command" and e.get("cmd"):
+                camps.ssh_cmd(ip, e["cmd"])
+            for t in e.get("techniques") or []:
+                tech[t] += 1
+                tech_ips[t].add(ip)
+            continue
         if ev == "http_request" and ip:
             requests += 1
             ips.add(ip)
+            camps.see(ip, ts)
+            camps.web_path(ip, e.get("path") or "/")
+            activity[ip] += 1
             if ts:
                 first_seen = ts if first_seen is None or ts < first_seen else first_seen
                 if now - ts <= timedelta(days=7):
@@ -214,7 +436,15 @@ def build(args, cfg):
 
     mail = build_mail(args, cfg, dumps_state, geo)
     tracker_rows.extend(mail.pop("_tracker_rows"))
+    tracker_rows.extend(ssh_tracker_rows(ssh, cfg, args.state, dumps_state, geo))
     tracker_rows.sort(key=lambda r: r.get("ts") or "", reverse=True)
+
+    reputation = {"checked": 0}
+    key = os.environ.get("HT_ABUSEIPDB_KEY")
+    cache = getattr(args, "abuseipdb_cache", None)
+    if key and cache:
+        rep = Reputation(cache, key)
+        reputation = summarize(rep.lookup_many([ip for ip, _ in activity.most_common()]))
 
     start = launch or first_seen
     first_attack_min = None
@@ -259,9 +489,14 @@ def build(args, cfg):
             "recent": tracker_rows[:50],
         },
         "mail": mail,
+        "ssh": ssh.summary(),
+        "campaigns": camps.result(geo),
+        "reputation": reputation,
         "method": {
             "min_ips_to_publish_path": MIN_IPS_PATH,
             "min_ips_to_publish_credential": MIN_IPS_CRED,
+            "min_ips_to_publish_command": MIN_IPS_COMMAND,
+            "min_ips_for_campaign": MIN_IPS_CAMPAIGN,
             "customers": cfg.customers, "control_addresses": cfg.control_addresses,
             "markers_per_download": cfg.markers_per_dump,
         },
@@ -316,13 +551,16 @@ def build_mail(args, cfg, dumps_state, geo):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--events", nargs="+", default=["var/events.jsonl"])
+    ap.add_argument("--events", nargs="+", default=["var/events.jsonl"],
+                    help="event files or globs; include the SSH log (ssh.jsonl*) too")
     ap.add_argument("--state", default="var/state.sqlite3")
     ap.add_argument("--mail-dir", default="var/mail-events")
     ap.add_argument("--mail-s3", default=None)
     ap.add_argument("--geoip-city", default=None)
     ap.add_argument("--geoip-asn", default=None)
     ap.add_argument("--launch-at", default=os.environ.get("HT_LAUNCH_AT"))
+    ap.add_argument("--abuseipdb-cache", default=None,
+                    help="SQLite cache file; lookups run only if HT_ABUSEIPDB_KEY is set")
     ap.add_argument("--out", default="var/stats.json")
     ap.add_argument("--s3-out", default=None)
     args = ap.parse_args()

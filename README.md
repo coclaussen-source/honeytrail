@@ -7,6 +7,8 @@ Most honeypots stop at "who attacked us." Honeytrail keeps watching after the da
 - **Every download is unique.** Each one gets its own planted passwords and 25 customers that exist only in that copy. When one of them shows up later, it points back to the exact request that took it: IP, time and file.
 - **There's a control group.** 2,000 trap email addresses are made the same way but never published. Spam to those measures background noise, so mail to published addresses only counts as a finding if it lands clearly more often.
 - **Cracking is detected.** 100 customers have old WordPress hashes of weak passwords. If one of those passwords is later used, someone cracked the stolen database.
+- **Web and SSH are linked.** Port 22 runs a fake Linux shell (Cowrie). If a password planted in a stolen web download is later tried over SSH, that's flagged and traced back to the download.
+- **Campaigns, not just IPs.** IPs that run the exact same steps are grouped into campaigns, and attacking IPs are checked against AbuseIPDB to see how many a shared blocklist would have missed.
 
 Inspired by Sogen Handa's art piece *leakrash #2611*, a weak WordPress site seeded with 600 million fake records to make stolen data worth less. Nobody has shown yet whether fake data like that actually gets used. Honeytrail is built to measure it.
 
@@ -17,6 +19,7 @@ Inspired by Sogen Handa's art piece *leakrash #2611*, a weak WordPress site seed
 ```mermaid
 flowchart LR
   A[Attackers and bots] -->|80/443| N[nginx]
+  A -->|22| C[Cowrie fake SSH<br/>hashed-password plugin] --> SL[ssh.jsonl]
   N -->|Unix socket| F[Fake WordPress<br/>Flask, no PHP, no DB]
   F --> L[events.jsonl]
   F --> S[(state.sqlite3<br/>what each download held)]
@@ -24,7 +27,8 @@ flowchart LR
   CW --> SNS[Email alerts]
   L --> AR[(S3 Object Lock<br/>write-once archive)]
   M[Spam to trap domain] --> SES[SES inbound] --> LM[Lambda] --> MS[(S3 mail-events)]
-  L & S & MS --> B[build_stats.py<br/>every 10 min] --> ST[(stats.json, private S3)]
+  L & SL & S & MS --> B[build_stats.py<br/>every 10 min<br/>+ campaigns, AbuseIPDB] --> ST[(stats.json, private S3)]
+  ST --> W[Weekly email report]
   ST -->|GitHub Actions, OIDC| P[GitHub Pages dashboard]
 ```
 
@@ -38,25 +42,26 @@ flowchart LR
 | `/backup.sql`, open `uploads/backups/` folder | a mysqldump of `wp_users`, `wp_usermeta` and `wp_wc_customer_lookup` |
 | Plugin upload, theme editor | uploads hashed (SHA-256) and thrown away; "installation failed" |
 | REST user listing, `?author=1`, `readme.html`, feed | real-looking WordPress fingerprints |
+| SSH on port 22 | Cowrie fake shell; `root` gets in after the most obvious guesses fail. Commands are tagged with ATT&CK, downloads are blocked by the firewall, uploaded files are hashed and deleted after 7 days |
 
 ## Safety
 
 - **No real person's data.** Every email is on a domain this project owns, phones use 555-01XX (the fiction block), and there are no SSNs or card numbers. All of it is generated from a secret with HMAC.
 - **Nothing to take over.** There's no PHP or database. Attacker input is never executed, saved or fetched. XML goes through `defusedxml`, and output is autoescaped.
-- **Can't attack others.** The app process can only use Unix sockets (systemd `RestrictAddressFamilies`), nftables blocks its outbound traffic, the security group allows only 443 out, IMDSv2 is required, and the IAM role is least-privilege. There's no SSH; access is through SSM Session Manager.
-- **Respects the people whose passwords bots replay.** A password is stored in plain text only if it's common or planted. Everything else is kept as a keyed hash.
-- **Public stats show no IPs.** A path appears only after 3 different IPs requested it, and a username or password only after 5.
+- **Can't attack others.** The app process can only use Unix sockets (systemd `RestrictAddressFamilies`), nftables blocks outbound traffic from the web app, nginx and the fake SSH server, port forwarding is off in Cowrie, the security group allows only 443 out, IMDSv2 is required, and the IAM role is least-privilege. The real sshd is disabled; admin access is through SSM Session Manager.
+- **Respects the people whose passwords bots replay.** A password is stored in plain text only if it's common or planted. Everything else is kept as a keyed hash. Cowrie's own logs (which store every password in plain text) are switched off and replaced by a plugin that hashes them; Cowrie gets only a password-hashing key, not the master secret.
+- **Public stats show no IPs.** A path, SSH command or campaign appears only after 3 different IPs did it, and a username or password only after 5. URLs and IPs inside commands are defanged (`hxxp`, `[.]`).
 
 Details and limitations are in [DESIGN.md](DESIGN.md). Every safety claim above has a test in [`tests/`](tests/test_honeytrail.py).
 
 ## Repo layout
 
 ```
-honeytrail/       fake WordPress app, data generator, trackers, ATT&CK tagging
-stats/            build_stats.py (public stats), make_demo.py (labeled demo data)
+honeytrail/       fake WordPress app, data generator, trackers, ATT&CK tagging, Cowrie output plugin
+stats/            build_stats.py (public stats, campaigns), reputation.py (AbuseIPDB), weekly_report.py, make_demo.py
 dashboard/        static GitHub Pages dashboard (no innerHTML, strict CSP)
 infra/            CloudFormation: VPC, EC2, IAM, CloudWatch, SES, Lambda, S3, budget, GitHub OIDC
-deploy/           bootstrap, systemd sandbox, nginx, nftables, CloudWatch agent, log archive
+deploy/           bootstrap, systemd sandbox, nginx, nftables, Cowrie config, CloudWatch agent, log archive
 detections/sigma/ detection rules written from what the honeypot sees
 tests/            safety, privacy, tracker and realism tests
 ```

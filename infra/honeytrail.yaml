@@ -91,6 +91,7 @@ Resources:
       SecurityGroupIngress:
         - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0}
         - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0}
+        - {IpProtocol: tcp, FromPort: 22, ToPort: 22, CidrIp: 0.0.0.0/0, Description: "Fake SSH server (Cowrie); real sshd is off"}
       SecurityGroupEgress:
         - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: "AWS APIs, OS and pip updates"}
 
@@ -139,6 +140,13 @@ Resources:
     Properties:
       TopicName: honeytrail-alerts
       Subscription: [{Protocol: email, Endpoint: !Ref AlertEmail}]
+  AlertTopicParam:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: /honeytrail/alert_topic_arn
+      Type: String
+      Value: !Ref AlertTopic
+      Description: Where the weekly report is sent
 
   LootMetric:
     Type: AWS::Logs::MetricFilter
@@ -423,6 +431,10 @@ Resources:
                 Effect: Allow
                 Action: [ssm:GetParameter, ssm:GetParameters, ssm:GetParametersByPath]
                 Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/honeytrail/*
+              - Sid: SendWeeklyReport
+                Effect: Allow
+                Action: sns:Publish
+                Resource: !Ref AlertTopic
               - Sid: DecryptOwnSettings
                 Effect: Allow
                 Action: kms:Decrypt

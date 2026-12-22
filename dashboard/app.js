@@ -214,6 +214,65 @@ function lists(s) {
   );
 }
 
+// --- SSH honeypot -------------------------------------------------------------
+function tiles(root, rows) {
+  for (const [label, value, sub] of rows) {
+    const k = el("div", { class: "kpi" });
+    k.append(el("div", { class: "label" }, label), el("div", { class: "value" }, value), el("div", { class: "sub" }, sub));
+    root.appendChild(k);
+  }
+}
+function ssh(s) {
+  const x = s.ssh;
+  if (!x) return;
+  tiles(document.getElementById("ssh-kpis"), [
+    ["SSH connections", fmt.format(x.connections), fmt.format(x.unique_ips) + " different IPs"],
+    ["SSH logins tried", fmt.format(x.login_attempts), fmt.format(x.fake_logins_succeeded) + " let into the fake shell"],
+    ["Commands typed", fmt.format(x.commands), "in " + fmt.format(x.sessions_with_commands) + " sessions"],
+    ["Download attempts", fmt.format(x.download_attempts), "all blocked by the firewall"],
+    ["Files uploaded", fmt.format(x.file_uploads), "kept 7 days, hashes kept for good"],
+  ]);
+  document.getElementById("ssh-lists").append(
+    barList("Commands run in the fake shell", "Shortened to 100 characters", x.top_commands || [], { mono: true, unit: " times", empty: "No commands yet." }),
+    barList("SSH usernames tried", null, x.top_usernames || [], { mono: true, unit: " attempts" }),
+    barList("SSH passwords tried", "Common passwords only", x.top_passwords || [], { mono: true, unit: " attempts" }),
+    barList("Hosts bots tried to download from", "Where download commands pointed (never reached)", x.download_hosts || [], { mono: true, unit: " attempts" }),
+    barList("SSH clients", "The software bots identify as", x.clients || [], { mono: true, unit: " connections" }),
+    barList("SSH countries", "By IP location", (x.countries || []).map(c => ({ label: c.name, n: c.n })), { unit: " connections" }),
+  );
+}
+
+// --- Campaigns and reputation ---------------------------------------------------
+function campaigns(s) {
+  const root = document.getElementById("campaigns");
+  const rows = s.campaigns || [];
+  if (!rows.length) { root.appendChild(el("p", { class: "empty" }, "No campaigns yet. It takes 3 IPs doing the same thing.")); return; }
+  const ul = el("ul", { class: "hits" });
+  for (const c of rows.slice(0, 6)) {
+    const li = el("li");
+    li.appendChild(el("span", { class: "badge medium" }, fmt.format(c.ips) + " IPs"));
+    li.appendChild(el("span", { class: "mono campaign" }, c.label));
+    const meta = [c.kind, fmt.format(c.countries) + " countries", fmt.format(c.networks) + " networks"];
+    if (c.top_country) meta.push("mostly " + c.top_country);
+    if (c.first_seen) meta.push(c.first_seen === c.last_seen ? c.first_seen : c.first_seen + " to " + c.last_seen);
+    li.appendChild(el("div", { class: "meta" }, meta.join(" · ")));
+    ul.appendChild(li);
+  }
+  root.appendChild(ul);
+}
+function reputation(s) {
+  const root = document.getElementById("reputation");
+  const r = s.reputation || {};
+  if (!r.checked) { root.appendChild(el("p", { class: "empty" }, "AbuseIPDB lookups are not switched on yet.")); return; }
+  const grid = el("div", { class: "compare" });
+  tiles(grid, [
+    ["Already reported", r.pct_already_reported + "%", "of " + fmt.format(r.checked) + " IPs checked"],
+    ["Unknown to AbuseIPDB", r.pct_unknown + "%", "a blocklist would have missed these"],
+  ]);
+  root.appendChild(grid);
+  root.appendChild(barList("What kind of networks", null, r.usage_types || [], { unit: " IPs" }).lastChild);
+}
+
 // --- Trackers -----------------------------------------------------------------
 const TRACKER_TEXT = {
   planted_secret_reused: "A password planted in a stolen config file was tried at the login page",
@@ -224,6 +283,9 @@ const TRACKER_TEXT = {
   aws_canary_key_used: "The fake AWS key from the stolen .env file was used",
   email_to_marker_address: "Email arrived at an address that existed only in one stolen download",
   email_to_stable_address: "Email arrived at a fake customer's address",
+  planted_secret_reused_ssh: "A password planted in a stolen config file was tried on the SSH server",
+  shop_admin_password_on_ssh: "The fake shop admin's password was tried on the SSH server",
+  canary_password_on_ssh: "A planted customer password was tried on the SSH server",
 };
 function trackers(s) {
   const root = document.getElementById("trackers");
@@ -281,7 +343,8 @@ async function main() {
   document.getElementById("updated").textContent = "Updated " + ago(s.generated_at);
   document.getElementById("m-path").textContent = s.method.min_ips_to_publish_path;
   document.getElementById("m-cred").textContent = s.method.min_ips_to_publish_credential;
-  kpis(s); hourly(s); trackers(s); mail(s); lists(s);
+  if (s.method.min_ips_to_publish_command) document.getElementById("m-cmd").textContent = s.method.min_ips_to_publish_command;
+  kpis(s); hourly(s); trackers(s); mail(s); lists(s); campaigns(s); reputation(s); ssh(s);
   await map(s);
 }
 main();

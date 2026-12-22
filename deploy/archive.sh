@@ -4,7 +4,8 @@ set -euo pipefail
 source /etc/honeytrail/infra
 DONE=/var/lib/honeytrail-stats/archived.txt
 touch $DONE
-for f in /var/log/honeytrail/events.jsonl-*.gz /var/log/nginx/honeytrail_access.jsonl-*.gz; do
+for f in /var/log/honeytrail/events.jsonl-*.gz /var/log/nginx/honeytrail_access.jsonl-*.gz \
+         /var/log/honeytrail-ssh/ssh.jsonl-*.gz; do
   [ -f "$f" ] || continue
   grep -qxF "$f" $DONE && continue
   sum=$(sha256sum "$f" | cut -d' ' -f1)

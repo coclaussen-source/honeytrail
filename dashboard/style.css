@@ -112,3 +112,9 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 
 .foot { color: var(--text-secondary); font-size: 13px; margin-top: 24px; }
 .foot p { margin: 0 0 8px; max-width: 900px; }
+
+.ssh-section { margin-top: 28px; }
+.section-head { margin-bottom: 12px; }
+.section-head h2 { font-size: 20px; margin: 0 0 4px; }
+.campaign { display: block; font-size: 13px; word-break: break-word; margin-top: 4px; }
+#reputation .barlist { margin-top: 12px; }

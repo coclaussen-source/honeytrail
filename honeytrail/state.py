@@ -67,6 +67,10 @@ class State:
             row = c.execute("SELECT dump_id, ts, ip, kind, path FROM dumps WHERE dump_id=?", (dump_id,)).fetchone()
         return dict(zip(["dump_id", "ts", "ip", "kind", "path"], row)) if row else None
 
+    def all_secrets(self):
+        with self._conn() as c:
+            return c.execute("SELECT value, name, dump_id FROM secrets").fetchall()
+
     def marker_map(self):
         with self._conn() as c:
             return dict(c.execute("SELECT email, dump_id FROM markers").fetchall())

@@ -1,0 +1,41 @@
+[Unit]
+Description=Honeytrail fake SSH server (Cowrie)
+After=network.target nftables.service
+
+[Service]
+User=cowrie
+Group=cowrie
+# Holds only HT_PW_KEY, a key good for nothing but hashing passwords.
+EnvironmentFile=/etc/honeytrail/cowrie.env
+WorkingDirectory=/var/lib/cowrie
+ExecStart=/opt/cowrie/venv/bin/twistd -n --umask=0077 --pidfile= cowrie
+Restart=always
+RestartSec=5
+# Cowrie's console log prints every password in plain text, so it goes nowhere.
+# Our own plugin writes the hashed version to /var/log/honeytrail-ssh/.
+StandardOutput=null
+StandardError=journal
+
+# Sandboxing. Outbound traffic from this user is also dropped by nftables.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/var/lib/cowrie /var/log/honeytrail-ssh
+MemoryMax=256M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

@@ -10,16 +10,27 @@ if [ "${1:-}" != "--pulled" ]; then
   git -C $APP reset --hard origin/main
   exec bash $APP/deploy/update.sh --pulled
 fi
+
 $APP/.venv/bin/pip install -q -r $APP/requirements.txt
+bash $APP/deploy/install_cowrie.sh
+
+# Check the new firewall rules before loading them, so a bad file can never
+# leave the server with no firewall.
+nft -c -f $APP/deploy/nftables.conf
 install -m 644 $APP/deploy/nftables.conf /etc/sysconfig/nftables.conf
 install -m 644 $APP/deploy/nginx.conf /etc/nginx/conf.d/honeytrail.conf
+install -m 644 $APP/deploy/logrotate.conf /etc/logrotate.d/honeytrail
 for unit in honeytrail.service honeytrail-stats.service honeytrail-stats.timer \
             honeytrail-archive.service honeytrail-archive.timer \
-            honeytrail-geoip.service honeytrail-geoip.timer; do
+            honeytrail-geoip.service honeytrail-geoip.timer \
+            honeytrail-report.service honeytrail-report.timer; do
   install -m 644 $APP/deploy/systemd/$unit /etc/systemd/system/$unit
 done
 bash $APP/deploy/render_env.sh
 systemctl daemon-reload
 systemctl restart nftables honeytrail
+systemctl enable honeytrail-cowrie honeytrail-report.timer
+systemctl restart honeytrail-cowrie
+systemctl start honeytrail-report.timer
 nginx -t && systemctl reload nginx
 echo "updated to $(git -C $APP rev-parse --short HEAD)"

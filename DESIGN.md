@@ -69,10 +69,11 @@ The data matches what a WooCommerce store holds: `wp_users` with password hashes
 
 Defense in depth, from outside in:
 
-1. **Security group:** only 80/443 in, only 443 out. No SSH; admin access goes through SSM Session Manager.
+1. **Security group:** only 22/80/443 in, only 443 out. Port 22 is redirected to the fake SSH server; the real sshd is disabled and admin access goes through SSM Session Manager.
 2. **IMDSv2 required, hop limit 1:** a request forged through the app can't reach the instance role's keys.
 3. **systemd sandbox:** the app process may only use Unix sockets (`RestrictAddressFamilies=AF_UNIX`), so it cannot open an internet connection at all. It also runs with a read-only filesystem except its log and state folders, no capabilities, and a memory cap.
-4. **nftables:** a second, independent block on any outbound connection by the app and nginx users.
+4. **nftables:** a second, independent block on any outbound connection by the app, nginx and Cowrie users. So when a bot runs `wget http://…/miner` in the fake shell, the download fails: we record the URL but never fetch malware and never let the box be used.
+4a. **Cowrie (fake SSH):** its own sandboxed systemd unit, port forwarding off, a 10 MB upload cap, uploads deleted after 7 days. Cowrie's own logs are off (they hold plain-text passwords) and its console output goes to `/dev/null`; a custom output plugin writes hashed events instead. It holds only a key derived for password hashing, not the master secret.
 5. **Least-privilege role:** the server can write only its own log groups, the archive bucket and `stats/`, read only `mail-events/` and its own SSM parameters.
 6. **Separate AWS account,** $20 budget alarm, nginx rate limits, and slowed `.sql` downloads to cap data-transfer cost.
 
@@ -92,7 +93,9 @@ Raw logs are archived write-once so the published numbers can be checked against
 ## Publication rules
 
 * IP addresses are never published, only country, city (rounded to about 10 km) and network owner.
-* A path appears only once 3 different IPs requested it; a username or password only once 5 did.
+* A path, SSH command, download host or campaign appears only once 3 different IPs did it; a username or password only once 5 did.
+* URLs and IPs inside attacker commands are defanged (`hxxp://`, `1.2.3[.]4`) so the page never links to malware.
+* AbuseIPDB results are published only as totals (share already reported, network types), never per IP. Lookups are cached for a week and capped under the free plan's daily limit.
 * ATT&CK labels are written as best-effort; the mapping rules are in `honeytrail/attack.py`.
 
 ## Limitations (stated up front)

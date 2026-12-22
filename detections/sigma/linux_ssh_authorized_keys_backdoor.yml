@@ -1,0 +1,33 @@
+title: SSH Key Added to authorized_keys From an Interactive Session
+id: 6711be61-d209-46de-8159-d05a88d51dc1
+status: experimental
+description: >
+  A command writes or replaces ~/.ssh/authorized_keys, often after chattr removes
+  the immutable flag. Common first step of SSH botnets that brute-force a weak
+  password and then lock the owner out with their own key. Seen on the Honeytrail
+  SSH honeypot.
+references:
+  - https://attack.mitre.org/techniques/T1098/004/
+author: Casey (Honeytrail)
+date: 2026-12-22
+tags:
+  - attack.persistence
+  - attack.t1098.004
+logsource:
+  product: linux
+  category: process_creation
+detection:
+  selection_write:
+    CommandLine|contains: 'authorized_keys'
+    CommandLine|contains|all:
+      - 'ssh-rsa'
+      - '>'
+  selection_unlock:
+    CommandLine|contains|all:
+      - 'chattr'
+      - '-ia'
+      - '.ssh'
+  condition: selection_write or selection_unlock
+falsepositives:
+  - Admins provisioning keys by hand (rare from an interactive shell; usually done by config management)
+level: high

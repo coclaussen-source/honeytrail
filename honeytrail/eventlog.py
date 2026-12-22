@@ -31,7 +31,20 @@ def now_iso():
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
-def password_fields(secret: str, password: str, planted=False) -> dict:
+def pw_key(secret: str) -> bytes:
+    """A key used only for hashing passwords, derived from the master secret.
+
+    The SSH honeypot gets this key and nothing else, so even if it were broken
+    into it could not regenerate the fake data or the planted secrets.
+    """
+    return hmac.new(secret.encode(), b"password-hash-key", hashlib.sha256).digest()
+
+
+def pw_hmac(key: bytes, password: str) -> str:
+    return hmac.new(key, b"pw:" + password.encode("utf-8", "replace"), hashlib.sha256).hexdigest()[:20]
+
+
+def password_fields(secret: str, password: str, planted=False, key: bytes = None) -> dict:
     """How a password a bot tried is stored.
 
     Credential-stuffing bots replay real people's leaked passwords, so we keep
@@ -41,8 +54,7 @@ def password_fields(secret: str, password: str, planted=False) -> dict:
     """
     if password is None:
         return {}
-    pw_hmac = hmac.new(secret.encode(), b"pw:" + password.encode("utf-8", "replace"), hashlib.sha256).hexdigest()[:20]
-    out = {"pw_hmac": pw_hmac, "pw_len": len(password)}
+    out = {"pw_hmac": pw_hmac(key or pw_key(secret), password), "pw_len": len(password)}
     if planted or password in COMMON_PASSWORDS:
         out["pw"] = clean(password, 64)
     return out

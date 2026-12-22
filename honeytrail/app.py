@@ -14,14 +14,15 @@ Safety rules followed throughout:
 """
 import gzip
 import hashlib
+import os
 import re
 import time
 from datetime import datetime, timezone
 from xml.sax.saxutils import escape as xml_escape
 
 from defusedxml import ElementTree as SafeET
-from flask import (Flask, Response, abort, g, redirect, render_template, request, session,
-                   stream_with_context)
+from flask import (Flask, Response, abort, g, redirect, render_template, request, send_from_directory,
+                   session, stream_with_context)
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import attack
@@ -41,7 +42,7 @@ MAX_UPLOAD_READ = 2 * 1024 * 1024
 
 def create_app(cfg=None):
     cfg = cfg or load_config()
-    app = Flask(__name__)
+    app = Flask(__name__, static_folder=None)  # no /static route: WordPress has none
     app.config.update(
         SECRET_KEY=hashlib.sha256(("flask-session:" + cfg.secret).encode()).hexdigest(),
         SESSION_COOKIE_NAME="wordpress_logged_in_" + hashlib.md5(cfg.site_url.encode()).hexdigest(),
@@ -196,6 +197,12 @@ def create_app(cfg=None):
             return wp_users()
         return render_template("home.html", cfg=cfg)
 
+    @app.get("/product/<int:n>/")
+    @app.get("/cart/")
+    @app.get("/my-account/")
+    def shop_pages(n=None):
+        return render_template("home.html", cfg=cfg, shop=True)
+
     @app.get("/shop/")
     def shop():
         return render_template("home.html", cfg=cfg, shop=True)
@@ -222,6 +229,23 @@ def create_app(cfg=None):
         return Response("=== WooCommerce ===\nContributors: automattic, woocommerce\nRequires at least: 6.2\n"
                         "Tested up to: 6.4\nRequires PHP: 7.4\nStable tag: 8.2.1\nLicense: GPLv3\n",
                         mimetype="text/plain")
+
+    static_dir = os.path.join(os.path.dirname(__file__), "static")
+
+    @app.get("/wp-content/themes/storefront/style.css")
+    def theme_css():
+        return send_from_directory(static_dir, "storefront.css", mimetype="text/css", max_age=86400)
+
+    @app.get("/wp-content/plugins/woocommerce/assets/css/woocommerce.css")
+    @app.get("/wp-admin/css/login.min.css")
+    @app.get("/wp-admin/load-styles.php")
+    def other_css():
+        return Response("/* minified */\n", mimetype="text/css")
+
+    @app.get("/wp-includes/js/jquery/jquery.min.js")
+    @app.get("/wp-content/plugins/woocommerce/assets/js/frontend/woocommerce.min.js")
+    def stub_js():
+        return Response("/*! minified */\n", mimetype="application/javascript")
 
     @app.route("/wp-config.php", methods=["GET", "POST"])
     def wp_config():

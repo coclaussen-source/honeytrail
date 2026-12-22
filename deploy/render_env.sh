@@ -28,5 +28,13 @@ HT_CANARY_WEBHOOK_TOKEN=$(get canary_webhook_token)
 HT_EVENT_LOG=/var/log/honeytrail/events.jsonl
 HT_STATE_DB=/var/lib/honeytrail/state.sqlite3
 HT_TRUST_PROXY=1
+HT_ALERT_TOPIC=$(get alert_topic_arn)
 EOT
+HT_ABUSEIPDB_KEY=$(get abuseipdb_key)
+if [ -n "$HT_ABUSEIPDB_KEY" ]; then echo "HT_ABUSEIPDB_KEY=$HT_ABUSEIPDB_KEY" >> /etc/honeytrail/env; fi
+
+# The fake SSH server gets only a key derived for hashing passwords.
+PW_KEY=$(printf '%s' "$SECRET" | /opt/honeytrail/.venv/bin/python -c \
+  "import sys; sys.path.insert(0, '/opt/honeytrail'); from honeytrail.eventlog import pw_key; print(pw_key(sys.stdin.read()).hex())")
+echo "HT_PW_KEY=$PW_KEY" > /etc/honeytrail/cowrie.env
 echo "wrote /etc/honeytrail/env (site: $SITE_URL)"

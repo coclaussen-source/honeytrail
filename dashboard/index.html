@@ -53,8 +53,28 @@
 
   <section class="grid-3" id="lists"></section>
 
+  <section class="grid-2">
+    <div class="card">
+      <div class="card-head"><h2>Campaigns</h2><p class="note">Groups of 3 or more IPs that ran the exact same steps. Same script, usually same botnet.</p></div>
+      <div id="campaigns"></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Were these attackers already known?</h2><p class="note">Attacking IPs looked up on AbuseIPDB, a shared blocklist. Only totals are shown.</p></div>
+      <div id="reputation"></div>
+    </div>
+  </section>
+
+  <section class="ssh-section" aria-labelledby="ssh-h">
+    <div class="section-head">
+      <h2 id="ssh-h">The fake SSH server</h2>
+      <p class="note">Port 22 runs Cowrie, a fake Linux shell. Bots that log in get a pretend machine: nothing they type runs, and nothing they download can reach the internet.</p>
+    </div>
+    <div class="kpis" id="ssh-kpis"></div>
+    <div class="grid-3" id="ssh-lists"></div>
+  </section>
+
   <footer class="foot">
-    <p>How this is counted: IP addresses are never published. A page path appears only after at least <span id="m-path">3</span> different IPs requested it; a username or password only after <span id="m-cred">5</span>. Passwords appear only if they are on a common-password list or were planted by the honeypot. Attack labels use MITRE ATT&amp;CK and are best-effort.</p>
+    <p>How this is counted: IP addresses are never published. A page path appears only after at least <span id="m-path">3</span> different IPs requested it; a username or password only after <span id="m-cred">5</span>; an SSH command or download host only after <span id="m-cmd">3</span>. Web addresses and IPs inside commands are made unclickable (hxxp, [.]). Passwords appear only if they are on a common-password list or were planted by the honeypot. Attack labels use MITRE ATT&amp;CK and are best-effort.</p>
     <p>All data on the honeypot is fabricated. Email addresses use domains owned by this project, phone numbers use the 555-01XX range reserved for fiction, and there are no SSNs or card numbers.</p>
     <p>This product includes GeoLite2 data created by MaxMind, available from <a href="https://www.maxmind.com">https://www.maxmind.com</a>.</p>
   </footer>

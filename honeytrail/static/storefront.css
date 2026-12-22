@@ -1,0 +1,42 @@
+/*
+Theme Name: Storefront
+Version: 4.5.3
+Text Domain: storefront
+*/
+*{box-sizing:border-box}
+body{margin:0;font-family:"Source Sans Pro",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#43454b;background:#faf7f2;line-height:1.6}
+a{color:#7a4a2a;text-decoration:none}
+a:hover{text-decoration:underline}
+.col-full{max-width:1064px;margin:0 auto;padding:0 24px}
+.site-header{background:#2b2420;color:#f3e9dc;padding:22px 0 0}
+.site-header a{color:#f3e9dc}
+.site-branding{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap}
+.site-title{font-family:Georgia,"Times New Roman",serif;font-size:30px;margin:0;letter-spacing:.5px}
+.site-description{margin:0;color:#c9b8a3;font-size:15px}
+.main-navigation{margin-top:16px;border-top:1px solid #4a3f38}
+.main-navigation ul{list-style:none;margin:0;padding:0;display:flex;gap:28px}
+.main-navigation li a{display:block;padding:14px 0;font-size:15px}
+.site-content{padding:40px 0 64px}
+.site-main h1{font-family:Georgia,"Times New Roman",serif;font-weight:400;font-size:34px;color:#2b2420;margin:0 0 28px}
+ul.products{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:28px}
+@media (max-width:760px){ul.products{grid-template-columns:repeat(2,1fr)}}
+ul.products li.product{background:#fff;border:1px solid #eadfd2;border-radius:6px;padding:16px;text-align:center}
+.product .thumb{display:block;height:180px;border-radius:4px;margin-bottom:14px;position:relative;
+  background:linear-gradient(180deg,#f6efe6 0%,#efe3d3 100%)}
+.product .thumb::before{content:"";position:absolute;left:50%;bottom:28px;width:70px;height:96px;transform:translateX(-50%);
+  border-radius:10px 10px 14px 14px;background:linear-gradient(180deg,#d9c2a4,#b98d5e);box-shadow:0 6px 14px rgba(0,0,0,.12)}
+.product .thumb::after{content:"";position:absolute;left:50%;bottom:122px;width:6px;height:14px;transform:translateX(-50%);
+  border-radius:50% 50% 40% 40%;background:#f2a33a;box-shadow:0 0 12px 4px rgba(242,163,58,.45)}
+.product.scent-2 .thumb::before{background:linear-gradient(180deg,#bfd3dc,#7e9fb0)}
+.product.scent-3 .thumb::before{background:linear-gradient(180deg,#e2b48d,#a8603a)}
+.product.scent-4 .thumb::before{width:96px;height:44px;border-radius:8px;background:linear-gradient(180deg,#e7e3dd,#b9b3aa)}
+.product.scent-4 .thumb::after{bottom:70px}
+.product.scent-5 .thumb::before{background:linear-gradient(180deg,#f0b27a,#c76b2d)}
+.product.scent-6 .thumb::before{width:110px;height:30px;border-radius:6px;background:repeating-linear-gradient(90deg,#e9c9d6 0 18px,#d7a9bd 18px 36px)}
+.product.scent-6 .thumb::after{display:none}
+.woocommerce-loop-product__title{font-size:17px;font-weight:600;color:#2b2420;margin:0 0 6px}
+.price{display:block;color:#7a4a2a;font-weight:600}
+.button.add_to_cart_button{display:inline-block;margin-top:12px;background:#2b2420;color:#f3e9dc;padding:8px 16px;border-radius:3px;font-size:14px}
+.site-footer{background:#2b2420;color:#c9b8a3;padding:28px 0;font-size:14px}
+.site-footer a{color:#f3e9dc}
+.error-404 .page-title{font-family:Georgia,serif;font-weight:400}

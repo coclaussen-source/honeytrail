@@ -1,0 +1,13 @@
+[Unit]
+Description=Email the Honeytrail weekly report
+After=honeytrail-stats.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/honeytrail/env
+EnvironmentFile=/etc/honeytrail/infra
+ExecStart=/bin/bash -c 'AWS_DEFAULT_REGION=$HT_REGION /opt/honeytrail/.venv/bin/python /opt/honeytrail/stats/weekly_report.py \
+  --stats /var/lib/honeytrail-stats/stats.json'
+ProtectSystem=strict
+PrivateTmp=yes
+NoNewPrivileges=yes

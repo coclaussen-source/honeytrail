@@ -1,0 +1,13 @@
+# Which logins the fake SSH server accepts. Format: user:x:password
+# "!" rejects that password, "*" accepts anything. Most bots try root first,
+# so root gets in after the most obvious guesses are refused (that looks more
+# like a real weak server than accepting "root/root" straight away).
+root:x:!root
+root:x:!123456
+root:x:!password
+root:x:*
+admin:x:!admin
+admin:x:*
+ubuntu:x:*
+pi:x:raspberry
+copperwick:x:copperwick2019

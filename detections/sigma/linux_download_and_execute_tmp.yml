@@ -1,0 +1,41 @@
+title: Download to /tmp Then Execute in One Command Line
+id: 95d00f79-9b1c-4517-847f-5cffebe4aa45
+status: experimental
+description: >
+  wget or curl pulls a script or binary into /tmp (or /dev/shm, /var/tmp) and the
+  same command line makes it executable or runs it. The standard way IoT and
+  crypto-mining botnets drop their payload after an SSH login.
+references:
+  - https://attack.mitre.org/techniques/T1105/
+author: Casey (Honeytrail)
+date: 2026-12-22
+tags:
+  - attack.command_and_control
+  - attack.t1105
+  - attack.execution
+  - attack.t1059.004
+logsource:
+  product: linux
+  category: process_creation
+detection:
+  selection_dl:
+    CommandLine|contains:
+      - 'wget '
+      - 'curl '
+      - 'tftp '
+  selection_dir:
+    CommandLine|contains:
+      - '/tmp'
+      - '/dev/shm'
+      - '/var/tmp'
+  selection_exec:
+    CommandLine|contains:
+      - 'chmod +x'
+      - 'chmod 777'
+      - '| sh'
+      - '|sh'
+      - '| bash'
+  condition: all of selection_*
+falsepositives:
+  - Install one-liners run by admins (curl | bash), which should be reviewed anyway
+level: high
