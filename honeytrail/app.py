@@ -31,6 +31,7 @@ from . import shop
 from .datagen import Store, planted_secrets, render_csv, render_newsletter, render_orders, render_sql
 from .eventlog import EventLog, clean, password_fields
 from .state import State
+from stats.intent import canary_actions
 
 BACKUP_GZ = "/wp-content/uploads/backups/copperwick-db-2025-11-02.sql.gz"
 SQL_PATHS = {"/backup.sql", "/db.sql", "/database.sql", "/dump.sql", "/wp-content/backup.sql",
@@ -353,7 +354,8 @@ def create_app(cfg=None):
             return {"ok": True}   # the test message sent when a key is created
         emit("tracker_hit", tracker="aws_canary_key_used", confidence="high",
              canary_src_ip=clean(data.get("src_ip"), 64), canary_time=clean(data.get("time"), 64),
-             canary_memo=clean(data.get("memo"), 128), canary_info=clean(data.get("additional_data"), 1024))
+             canary_memo=clean(data.get("memo"), 128), canary_info=clean(data.get("additional_data"), 1024),
+             canary_actions=canary_actions(data.get("additional_data")))
         return {"ok": True}
 
     # ------------------------------------------------------------ login

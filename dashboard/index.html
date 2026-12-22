@@ -57,6 +57,14 @@
     </div>
   </section>
 
+  <section class="ssh-section" id="intent-section" aria-labelledby="intent-h" hidden>
+    <div class="section-head">
+      <h2 id="intent-h">What they tried to do</h2>
+      <p class="note">Sorted by what each action is commonly used for, so treat these as likely goals, not proof. One IP can count toward several.</p>
+    </div>
+    <div class="grid-2" id="intent"></div>
+  </section>
+
   <section class="grid-3" id="lists"></section>
 
   <section class="grid-2">
@@ -80,7 +88,7 @@
   </section>
 
   <footer class="foot">
-    <p>How this is counted: IP addresses are never published. A page path appears only after at least <span id="m-path">3</span> different IPs requested it; a username or password only after <span id="m-cred">5</span>; an SSH command or download host only after <span id="m-cmd">3</span>. Web addresses and IPs inside commands are made unclickable (hxxp, [.]). Passwords appear only if they are on a common-password list or were planted by the honeypot. Attack labels use MITRE ATT&amp;CK and are best-effort.</p>
+    <p>How this is counted: IP addresses are never published. A page path appears only after at least <span id="m-path">3</span> different IPs requested it; a username or password only after <span id="m-cred">5</span>; an SSH command or download host only after <span id="m-cmd">3</span>. Web addresses and IPs inside commands are made unclickable (hxxp, [.]). Passwords appear only if they are on a common-password list or were planted by the honeypot. &quot;What they tried to do&quot; uses fixed labels, so it can include something only one IP did. Attack labels use MITRE ATT&amp;CK and are best-effort.</p>
     <p>All data on the honeypot is fabricated. Email addresses use domains owned by this project, phone numbers use the 555-01XX range reserved for fiction, and there are no SSNs or card numbers.</p>
     <p>This product includes GeoLite2 data created by MaxMind, available from <a href="https://www.maxmind.com">https://www.maxmind.com</a>.</p>
   </footer>

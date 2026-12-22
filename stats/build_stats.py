@@ -30,6 +30,7 @@ from honeytrail.eventlog import pw_hmac, pw_key  # noqa: E402
 from honeytrail.config import load as load_config  # noqa: E402
 from honeytrail.datagen import Store  # noqa: E402
 from honeytrail.state import State  # noqa: E402
+from stats.intent import Intent  # noqa: E402
 from stats.reputation import Reputation, summarize  # noqa: E402
 
 _CTRL = re.compile(r"[\x00-\x1f\x7f]")
@@ -351,7 +352,7 @@ def released(patterns, launch, mine):
             "last_at": last.isoformat(timespec="seconds").replace("+00:00", "Z") if last else None}
 
 
-def key_use_rows(uses, dumps_state, geo):
+def key_use_rows(uses, dumps_state, geo, intent):
     """One row per address that used the decoy AWS key, however many calls it made.
 
     Every config file holds the same key, so a use can be tied to a theft only
@@ -361,6 +362,9 @@ def key_use_rows(uses, dumps_state, geo):
     for ip, (first, n) in uses.items():
         row = {"ts": first.isoformat(timespec="seconds").replace("+00:00", "Z"), "tracker": "aws_canary_key_used",
                "confidence": "high", "source": "aws", "uses": n, "seen_from": geo.lookup(ip)["country_name"]}
+        goals = intent.goals_for(ip)
+        if goals:
+            row["goals"] = goals
         took = [d for d in dumps_state.values() if d["ip"] == ip and d["kind"] == "secrets"
                 and d["ts"] <= first.timestamp()]
         if took:
@@ -430,6 +434,7 @@ def build(args, cfg):
     key_uses = {}
     ssh = SSHStats()
     camps = Campaigns()
+    intent = Intent()
     activity = Counter()
     dumps_state = {}
     if args.state and os.path.exists(args.state):
@@ -443,6 +448,7 @@ def build(args, cfg):
             continue
         if ev and ev.startswith("ssh_") and ip:
             ssh.add(e, ip, ts, geo)
+            intent.ssh_event(ip, e)
             camps.see(ip, ts)
             activity[ip] += 1
             if ev == "ssh_command" and e.get("cmd"):
@@ -506,6 +512,7 @@ def build(args, cfg):
             if src and ts and not is_ignored(src, mine):
                 first, n = key_uses.get(src, (ts, 0))
                 key_uses[src] = (min(first, ts), n + int(e.get("uses") or 1))
+                intent.key_use(src, e)
         elif ev == "tracker_hit":
             row = {"ts": e.get("ts"), "tracker": e.get("tracker"), "confidence": e.get("confidence"),
                    "source": safe(e.get("source"), 40)}
@@ -524,7 +531,7 @@ def build(args, cfg):
     mail = build_mail(args, cfg, dumps_state, geo)
     tracker_rows.extend(mail.pop("_tracker_rows"))
     tracker_rows.extend(ssh_tracker_rows(ssh, cfg, args.state, dumps_state, geo))
-    tracker_rows.extend(key_use_rows(key_uses, dumps_state, geo))
+    tracker_rows.extend(key_use_rows(key_uses, dumps_state, geo, intent))
     tracker_rows.sort(key=lambda r: r.get("ts") or "", reverse=True)
 
     reputation = {"checked": 0}
@@ -578,6 +585,7 @@ def build(args, cfg):
             "by_type": dict(Counter(r["tracker"] for r in tracker_rows)),
             "recent": tracker_rows[:50],
         },
+        "intent": intent.result(),
         "mail": mail,
         "ssh": ssh.summary(),
         "campaigns": camps.result(geo),

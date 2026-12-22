@@ -222,6 +222,23 @@ function lists(s) {
   );
 }
 
+// --- What they tried to do ------------------------------------------------------
+function intent(s) {
+  const x = s.intent;
+  if (!x) return;   // stats.json from before this section existed
+  const plural = n => fmt.format(n) + (n === 1 ? " IP" : " IPs");
+  const missing = x.aws_key_ips_unrecorded
+    ? " For " + fmt.format(x.aws_key_ips_unrecorded) + " more " + (x.aws_key_ips_unrecorded === 1 ? "IP" : "IPs") + ", only the time and place were recorded." : "";
+  const aws = (x.aws_key || []).map(g => ({ label: g.label + (g.actions.length ? " (" + g.actions.join(", ") + ")" : ""), n: g.n }));
+  document.getElementById("intent").append(
+    barList("With the stolen AWS key", "What " + plural(x.aws_key_ips) + " asked Amazon to do. The key opens nothing." + missing, aws,
+      { unit: " IPs", empty: "No recorded actions yet." }),
+    barList("Inside the fake SSH server", "What " + plural(x.ssh_ips) + " did after getting in. Nothing they uploaded was run.", x.ssh || [],
+      { unit: " IPs", empty: "Nobody has typed a command yet." }),
+  );
+  document.getElementById("intent-section").hidden = false;
+}
+
 // --- SSH honeypot -------------------------------------------------------------
 function tiles(root, rows) {
   for (const [label, value, sub] of rows) {
@@ -307,6 +324,7 @@ function trackers(s) {
     li.appendChild(el("span", {}, TRACKER_TEXT[r.tracker] || r.tracker));
     const meta = [];
     if (r.uses) meta.push(r.uses === 1 ? "1 try" : "at least " + fmt.format(r.uses) + " tries");
+    if (r.goals) meta.push("likely goal: " + r.goals.join(", ").toLowerCase());
     if (r.issued_from) meta.push("taken from " + r.issued_from);
     if (r.seen_from) meta.push("used from " + r.seen_from);
     if (r.hours_after_theft !== undefined) meta.push(duration(r.hours_after_theft * 60) + " after it was taken");
@@ -353,7 +371,7 @@ async function main() {
   document.getElementById("m-path").textContent = s.method.min_ips_to_publish_path;
   document.getElementById("m-cred").textContent = s.method.min_ips_to_publish_credential;
   if (s.method.min_ips_to_publish_command) document.getElementById("m-cmd").textContent = s.method.min_ips_to_publish_command;
-  flood(s); kpis(s); hourly(s); trackers(s); mail(s); lists(s); campaigns(s); reputation(s); ssh(s);
+  flood(s); kpis(s); hourly(s); trackers(s); mail(s); intent(s); lists(s); campaigns(s); reputation(s); ssh(s);
   await map(s);
 }
 main();
