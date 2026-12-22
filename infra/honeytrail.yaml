@@ -21,6 +21,14 @@ Parameters:
   MonthlyBudgetUSD:
     Type: Number
     Default: 20
+  GitHubOwnerId:
+    Type: String
+    Default: "363335168"
+    Description: Numeric GitHub account ID (GitHub now puts it in the OIDC subject; pins trust to this exact account)
+  GitHubRepoId:
+    Type: String
+    Default: "1502644005"
+    Description: Numeric GitHub repository ID (survives renames, so a look-alike repo can't assume the role)
   CreateGitHubOIDCProvider:
     Type: String
     Default: "true"
@@ -483,7 +491,18 @@ Resources:
             Action: sts:AssumeRoleWithWebIdentity
             Condition:
               StringEquals: {"token.actions.githubusercontent.com:aud": sts.amazonaws.com}
-              StringLike: {"token.actions.githubusercontent.com:sub": !Sub "repo:${GitHubRepo}:ref:refs/heads/main"}
+              StringLike:
+                "token.actions.githubusercontent.com:sub":
+                  # Main-branch deploys and the github-pages environment (dashboard job), in
+                  # GitHub's current subject format (owner@id/repo@id) and the older one.
+                  - !Sub
+                    - "repo:${Owner}@${GitHubOwnerId}/${Repo}@${GitHubRepoId}:ref:refs/heads/main"
+                    - {Owner: !Select [0, !Split ["/", !Ref GitHubRepo]], Repo: !Select [1, !Split ["/", !Ref GitHubRepo]]}
+                  - !Sub
+                    - "repo:${Owner}@${GitHubOwnerId}/${Repo}@${GitHubRepoId}:environment:github-pages"
+                    - {Owner: !Select [0, !Split ["/", !Ref GitHubRepo]], Repo: !Select [1, !Split ["/", !Ref GitHubRepo]]}
+                  - !Sub "repo:${GitHubRepo}:ref:refs/heads/main"
+                  - !Sub "repo:${GitHubRepo}:environment:github-pages"
       Policies:
         - PolicyName: deploy-and-read-stats
           PolicyDocument:
