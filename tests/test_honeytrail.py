@@ -477,3 +477,25 @@ def test_ssh_and_email_hits_alert_once(tmp_path):
     p = str(tmp_path / "seen.json")
     assert alert_new_hits(stats, p, sent.append) == 1
     assert alert_new_hits(stats, p, sent.append) == 0 and len(sent) == 1
+
+
+def test_decoy_key_use_reaches_stats_and_traces_same_ip(env, tmp_path):
+    client, ext, cfg, events = env
+    cfg.canary_webhook_token = "hook"
+    client.get("/.env", environ_base={"REMOTE_ADDR": "203.0.113.7"})
+    n = len(events("http_request"))
+    url = "/wp-json/cw-hooks/v1/hook"
+    assert client.post(url, json={"memo": "Congrats! The newly saved webhook works", "src_ip": "127.0.0.1"}).status_code == 200
+    assert not events("tracker_hit"), "the test ping is not a hit"
+    for ip in ("203.0.113.7", "203.0.113.7", "198.51.100.3"):
+        client.post(url, json={"memo": "x", "src_ip": ip}, environ_base={"REMOTE_ADDR": "192.0.2.1"})
+    assert len(events("http_request")) == n, "webhook calls are not visitors"
+    assert client.post("/wp-json/cw-hooks/v1/wrong", json={}).status_code == 404
+    from stats import build_stats
+    args = type("A", (), {"events": [cfg.event_log], "state": cfg.state_db, "mail_dir": None, "geoip_city": None,
+                          "geoip_asn": None, "launch_at": None})
+    s = build_stats.build(args, cfg)
+    rows = s["trackers"]["recent"]
+    assert len(rows) == 2 and s["totals"]["decoy_key_uses"] == 3
+    assert [r["issued_path"] for r in rows if "issued_path" in r] == ["/.env"]
+    assert "203.0.113." not in json.dumps(s)

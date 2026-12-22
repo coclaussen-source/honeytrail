@@ -21,14 +21,20 @@ SHOP_DOMAIN=$(get shop_domain)
 if [ -n "$SHOP_DOMAIN" ] && [ -f /etc/letsencrypt/live/shop/fullchain.pem ]; then
   SITE_URL=https://$SHOP_DOMAIN
 fi
+CANARY_ID=$(get canary_aws_key_id); CANARY_SECRET=$(get canary_aws_secret)
+# A key made by deploy/new_canary.py replaces the one in SSM.
+if [ -f /etc/honeytrail/canary.env ]; then
+  CANARY_ID=$(sed -n 's/^CANARY_ID=//p' /etc/honeytrail/canary.env)
+  CANARY_SECRET=$(sed -n 's/^CANARY_SECRET=//p' /etc/honeytrail/canary.env)
+fi
 umask 077
 cat > /etc/honeytrail/env <<EOT
 HT_SECRET=$SECRET
 HT_SITE_URL=$SITE_URL
 HT_TRAP_DOMAINS=$(get trap_domains)
 HT_LAUNCH_AT=$(get launch_at)
-HT_CANARY_AWS_KEY_ID=$(get canary_aws_key_id)
-HT_CANARY_AWS_SECRET=$(get canary_aws_secret)
+HT_CANARY_AWS_KEY_ID=$CANARY_ID
+HT_CANARY_AWS_SECRET=$CANARY_SECRET
 HT_CANARY_WEBHOOK_TOKEN=$(get canary_webhook_token)
 HT_EVENT_LOG=/var/log/honeytrail/events.jsonl
 HT_STATE_DB=/var/lib/honeytrail/state.sqlite3

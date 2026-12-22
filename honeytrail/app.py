@@ -210,6 +210,8 @@ def create_app(cfg=None):
     def finish(resp):
         resp.headers["X-Powered-By"] = "PHP/8.1.27"
         resp.headers.setdefault("Link", f'<{cfg.site_url}/wp-json/>; rel="https://api.w.org/"')
+        if g.get("skip_log"):
+            return resp
         body = g.get("body_preview") or None
         emit("http_request", status=resp.status_code, ms=int((time.time() - g.get("t0", time.time())) * 1000),
              techniques=g.get("techniques") or None,
@@ -310,7 +312,10 @@ def create_app(cfg=None):
         """Canarytokens calls this when the planted AWS key is used somewhere."""
         if not cfg.canary_webhook_token or token != cfg.canary_webhook_token:
             abort(404)
+        g.skip_log = True   # Canarytokens is not a visitor
         data = request.get_json(silent=True) or {}
+        if str(data.get("memo", "")).startswith("Congrats!"):
+            return {"ok": True}   # the test message sent when a key is created
         emit("tracker_hit", tracker="aws_canary_key_used", confidence="high",
              canary_src_ip=clean(data.get("src_ip"), 64), canary_time=clean(data.get("time"), 64),
              canary_memo=clean(data.get("memo"), 128), canary_info=clean(data.get("additional_data"), 1024))

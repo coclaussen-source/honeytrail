@@ -288,7 +288,7 @@ const TRACKER_TEXT = {
   canary_password_only: "A planted password was tried with a different username",
   marker_account_used: "An account that existed only in one stolen download was used to log in",
   customer_account_used: "A fake customer's username or email was used to log in",
-  aws_canary_key_used: "The fake AWS key from the stolen .env file was used",
+  aws_canary_key_used: "The decoy AWS key from a stolen config file was tried on Amazon",
   email_to_marker_address: "Email arrived at an address that existed only in one stolen download",
   email_to_stable_address: "Email arrived at a fake customer's address",
   planted_secret_reused_ssh: "A password planted in a stolen config file was tried on the SSH server",
@@ -306,6 +306,7 @@ function trackers(s) {
     li.appendChild(el("span", { class: "badge " + conf }, conf + " confidence"));
     li.appendChild(el("span", {}, TRACKER_TEXT[r.tracker] || r.tracker));
     const meta = [];
+    if (r.uses) meta.push(r.uses === 1 ? "1 try" : "at least " + fmt.format(r.uses) + " tries");
     if (r.issued_from) meta.push("taken from " + r.issued_from);
     if (r.seen_from) meta.push("used from " + r.seen_from);
     if (r.hours_after_theft !== undefined) meta.push(duration(r.hours_after_theft * 60) + " after it was taken");

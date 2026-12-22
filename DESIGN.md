@@ -56,9 +56,11 @@ The data matches what a WooCommerce store holds: `wp_users` with password hashes
 | Flood customers | all 25,000 new people in a download exist **only in that download** | the dump was used (email received, or account tried at login) | exact download |
 | Canary passwords | 100 customers have old-style `$P$` hashes of weak passwords like `pumpkin1987` | someone **cracked** the hashes and used the result | the dataset, not one download |
 | Listed accounts | customers shown on the fake admin's Users page | someone browsed the admin and tried them | the dataset |
-| AWS key | one Canarytokens AWS key in `.env` / `wp-config` | the key was tried against AWS | the file type (correlate by time with downloads) |
+| AWS key | one Canarytokens AWS key in `.env` / `wp-config` | the key was tried against AWS | an exact download when the same IP stole and used it; otherwise the file type |
 
 **Control group:** 2,000 addresses are made exactly like flood addresses and never published anywhere. Spammers guess addresses on every domain, so mail to these measures background noise. A tracker email only counts as a finding if published addresses get mail clearly more often than control addresses. The dashboard shows both rates and their ratio.
+
+**Backfill:** the first decoy key had no webhook, so its uses on December 22, 2026 reached only email. They were copied by hand from the Canarytokens alerts into a separate file (`backfill/`), not into the raw log. Canarytokens keeps 50 alerts and the list was full, so those counts are minimums.
 
 **Reuse window:** the same IP asking for the same kind of file within an hour gets the same download back, so one scanner hammering `/.env` doesn't create thousands of tracker sets.
 

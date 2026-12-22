@@ -351,6 +351,26 @@ def released(patterns, launch, mine):
             "last_at": last.isoformat(timespec="seconds").replace("+00:00", "Z") if last else None}
 
 
+def key_use_rows(uses, dumps_state, geo):
+    """One row per address that used the decoy AWS key, however many calls it made.
+
+    Every config file holds the same key, so a use can be tied to a theft only
+    when the same address did both.
+    """
+    rows = []
+    for ip, (first, n) in uses.items():
+        row = {"ts": first.isoformat(timespec="seconds").replace("+00:00", "Z"), "tracker": "aws_canary_key_used",
+               "confidence": "high", "source": "aws", "uses": n, "seen_from": geo.lookup(ip)["country_name"]}
+        took = [d for d in dumps_state.values() if d["ip"] == ip and d["kind"] == "secrets"
+                and d["ts"] <= first.timestamp()]
+        if took:
+            d = max(took, key=lambda x: x["ts"])
+            row.update(issued_from=geo.lookup(ip)["country_name"], issued_path=safe(d["path"], 60),
+                       hours_after_theft=round((first.timestamp() - d["ts"]) / 3600, 3))
+        rows.append(row)
+    return rows
+
+
 def ignored_networks(text):
     """HT_IGNORE_IPS: the owner's own addresses (comma-separated IPs or CIDRs)."""
     return [ipaddress.ip_network(x.strip(), strict=False) for x in (text or "").split(",") if x.strip()]
@@ -407,6 +427,7 @@ def build(args, cfg):
     logins, login_ok = 0, 0
     uploads, pingbacks = 0, 0
     tracker_rows = []
+    key_uses = {}
     ssh = SSHStats()
     camps = Campaigns()
     activity = Counter()
@@ -480,6 +501,11 @@ def build(args, cfg):
             uploads += 1
         elif ev == "pingback_attempt":
             pingbacks += 1
+        elif ev == "tracker_hit" and e.get("tracker") == "aws_canary_key_used":
+            src = e.get("canary_src_ip")
+            if src and ts and not is_ignored(src, mine):
+                first, n = key_uses.get(src, (ts, 0))
+                key_uses[src] = (min(first, ts), n + int(e.get("uses") or 1))
         elif ev == "tracker_hit":
             row = {"ts": e.get("ts"), "tracker": e.get("tracker"), "confidence": e.get("confidence"),
                    "source": safe(e.get("source"), 40)}
@@ -498,6 +524,7 @@ def build(args, cfg):
     mail = build_mail(args, cfg, dumps_state, geo)
     tracker_rows.extend(mail.pop("_tracker_rows"))
     tracker_rows.extend(ssh_tracker_rows(ssh, cfg, args.state, dumps_state, geo))
+    tracker_rows.extend(key_use_rows(key_uses, dumps_state, geo))
     tracker_rows.sort(key=lambda r: r.get("ts") or "", reverse=True)
 
     reputation = {"checked": 0}
@@ -528,7 +555,8 @@ def build(args, cfg):
             "login_attempts": logins, "fake_logins_succeeded": login_ok, "downloads": sum(loot_new.values()),
             "fake_people_released": flood["people"], "people_files_completed": flood["files"],
             "people_files_started": loot_new["people"], "config_files_taken": loot_new["config"], "upload_attempts": uploads, "pingback_attempts": pingbacks,
-            "tracker_hits": len(tracker_rows),
+            "tracker_hits": len(tracker_rows), "decoy_key_uses": sum(n for _, n in key_uses.values()),
+            "decoy_key_users": len(key_uses),
             "tracker_hits_high": len([r for r in tracker_rows if r.get("confidence") == "high"]),
             "minutes_to_first_request": first_attack_min,
         },

@@ -6,7 +6,7 @@ Type=oneshot
 EnvironmentFile=/etc/honeytrail/env
 EnvironmentFile=/etc/honeytrail/infra
 ExecStart=/bin/bash -c 'AWS_DEFAULT_REGION=$HT_REGION /opt/honeytrail/.venv/bin/python /opt/honeytrail/stats/build_stats.py \
-  --events "/var/log/honeytrail/events.jsonl*" "/var/log/honeytrail-ssh/ssh.jsonl*" \
+  --events "/var/log/honeytrail/events.jsonl*" "/var/log/honeytrail-ssh/ssh.jsonl*" "/var/lib/honeytrail-stats/backfill/*.jsonl" \
   --access-log "/var/log/nginx/honeytrail_access.jsonl*" --state /var/lib/honeytrail/state.sqlite3 \
   --mail-dir /var/lib/honeytrail-stats/mail-events --mail-s3 s3://$HT_DATA_BUCKET/mail-events/ \
   --geoip-city /var/lib/honeytrail-geo/GeoLite2-City.mmdb --geoip-asn /var/lib/honeytrail-geo/GeoLite2-ASN.mmdb \

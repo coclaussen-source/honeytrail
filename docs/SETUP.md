@@ -45,7 +45,8 @@ Optional, but they add trackers and the map:
 # Canarytokens.org -> "AWS keys" token. Paste the two values it gives you.
 aws ssm put-parameter --name /honeytrail/canary_aws_key_id --type String --value "AKIA..."
 aws ssm put-parameter --name /honeytrail/canary_aws_secret --type SecureString --value "..."
-# Then set the token's webhook URL to http://<PublicIp>/wp-json/cw-hooks/v1/<this value>
+# After the shop has HTTPS, run `sudo python3 /opt/honeytrail/deploy/new_canary.py you@example.com` on the
+# server. It gets a key whose uses show up on the dashboard. Then run deploy/update.sh.
 aws ssm put-parameter --name /honeytrail/canary_webhook_token --type SecureString --value "$(openssl rand -hex 16)"
 
 # maxmind.com -> free GeoLite2 account -> Account ID and a license key.
