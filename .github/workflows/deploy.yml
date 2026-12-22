@@ -32,6 +32,7 @@ jobs:
                        --query Status --output text 2>/dev/null || echo Pending)
             case "$status" in Pending|InProgress|Delayed) sleep 10 ;; *) break ;; esac
           done
-          aws ssm get-command-invocation --command-id "$id" --instance-id "${{ vars.INSTANCE_ID }}" \
-                --query '[Status, StandardOutputContent, StandardErrorContent]' --output text
+          # This repo's logs are public, and the server's output names the honeypot's
+          # address. Print only the result; full output is in SSM Run Command.
+          echo "Deploy: $status (SSM command $id)"
           [ "$status" = "Success" ]
