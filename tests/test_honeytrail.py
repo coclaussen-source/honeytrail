@@ -279,3 +279,15 @@ def test_cloudformation_template_lints():
 
 def test_planted_secrets_differ_per_dump():
     assert planted_secrets("s", "a")["DB_PASSWORD"] != planted_secrets("s", "b")["DB_PASSWORD"]
+
+
+def test_stats_ignore_prelaunch_and_local(env):
+    client, ext, cfg, events = env
+    client.get("/", environ_base={"REMOTE_ADDR": "127.0.0.1"})
+    client.get("/", environ_base={"REMOTE_ADDR": "203.0.113.200"})
+    from stats import build_stats
+    args = type("A", (), {"events": [cfg.event_log], "state": cfg.state_db, "mail_dir": None, "geoip_city": None,
+                          "geoip_asn": None, "launch_at": None})
+    assert build_stats.build(args, cfg)["totals"]["requests"] == 1
+    args.launch_at = "2999-01-01T00:00:00Z"
+    assert build_stats.build(args, cfg)["totals"]["requests"] == 0

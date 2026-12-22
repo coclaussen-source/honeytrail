@@ -147,6 +147,9 @@ def build(args, cfg):
     for e in read_events(args.events):
         ev, ip = e.get("event"), e.get("ip")
         ts = parse_ts(e["ts"]) if e.get("ts") else None
+        # Our own setup checks (before launch, or from the server itself) are not attacks.
+        if (launch and ts and ts < launch) or ip in ("127.0.0.1", "::1"):
+            continue
         if ev == "http_request" and ip:
             requests += 1
             ips.add(ip)
