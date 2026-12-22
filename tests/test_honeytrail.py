@@ -499,3 +499,31 @@ def test_decoy_key_use_reaches_stats_and_traces_same_ip(env, tmp_path):
     assert len(rows) == 2 and s["totals"]["decoy_key_uses"] == 3
     assert [r["issued_path"] for r in rows if "issued_path" in r] == ["/.env"]
     assert "203.0.113." not in json.dumps(s)
+
+
+# ---------------------------------------------------------------- storefront
+def test_cart_works_and_never_trusts_the_visitor(env):
+    client, *_ = env
+    assert b"has been added to your cart" in client.get("/?add-to-cart=101").data
+    client.get("/product/wax-melts-sampler/?add-to-cart=106&quantity=3")
+    page = client.get("/cart/").data.decode()
+    assert "$58.00" in page and "Cart (4)" in page          # 22 + 3 x 12
+    page = client.get("/cart/?qty_101=2&qty_106=0&update_cart=1").data.decode()
+    assert "$44.00" in page and "Wax melts" not in page
+    assert "currently empty" in client.get("/cart/?remove_item=101").data.decode()
+    for bad in ("101:99999999", "999:1", "101:-5", "<script>:1", "101:\u00b2", "," * 5000):
+        client.set_cookie("woocommerce_cart_items", bad)
+        r = client.get("/cart/?qty_101=abc&add-to-cart=%C2%B2")
+        assert r.status_code == 200 and b"<script>:" not in r.data
+
+
+def test_shop_never_asks_for_personal_details(env):
+    client, *_ = env
+    client.get("/?add-to-cart=101")
+    page = client.get("/checkout/").data.decode()
+    assert "temporarily unavailable" in page and "<form" not in page and "<input" not in page
+    for p in ("/", "/shop/", "/cart/", "/product/cedar-smoke/"):
+        body = client.get(p).data.decode()
+        assert not re.search(r'type="(text|email|tel|password)"', body), p
+    assert client.get("/product/3/").headers["Location"].endswith("/product/cinnamon-orchard/")
+    assert client.get("/product/nope/").status_code == 404

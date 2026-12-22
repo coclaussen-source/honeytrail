@@ -27,6 +27,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import attack
 from .config import load as load_config
+from . import shop
 from .datagen import Store, planted_secrets, render_csv, render_newsletter, render_orders, render_sql
 from .eventlog import EventLog, clean, password_fields
 from .state import State
@@ -235,23 +236,57 @@ def create_app(cfg=None):
             return redirect(f"/author/{slug}/", 301) if slug else abort(404)
         if request.args.get("rest_route", "").startswith("/wp/v2/users"):
             return wp_users()
-        return render_template("home.html", cfg=cfg)
+        return storefront("home")
 
-    @app.get("/product/<int:n>/")
+    def storefront(view, title="", p=None):
+        """Any storefront page. Handles ?add-to-cart= the way WooCommerce does."""
+        cart = shop.parse_cart(request.cookies.get(shop.COOKIE))
+        before, added = dict(cart), None
+        pid = request.args.get("add-to-cart", "")
+        if pid.isascii() and pid.isdigit() and len(pid) < 6 and int(pid) in shop.BY_ID:
+            added = shop.BY_ID[int(pid)]
+            qty = max(shop.quantity(request.args.get("quantity")), 1)
+            cart[added["id"]] = min(cart.get(added["id"], 0) + qty, shop.MAX_QTY)
+        if view == "cart":
+            gone = request.args.get("remove_item", "")
+            cart = {i: shop.quantity(request.args.get(f"qty_{i}"), q) for i, q in cart.items() if str(i) != gone}
+            cart = {i: q for i, q in cart.items() if q > 0}
+        lines, total = shop.cart_lines(cart)
+        html = render_template("store.html", cfg=cfg, view=view, title=title, p=p, products=shop.PRODUCTS, added=added,
+                               lines=lines, total=total, count=sum(cart.values()))
+        resp = app.make_response(html)
+        if cart != before:
+            resp.set_cookie(shop.COOKIE, shop.dump_cart(cart), max_age=172800, httponly=True, samesite="Lax")
+        return resp
+
+    @app.get("/product/<slug>/")
+    def product(slug):
+        if slug.isascii() and slug.isdigit() and len(slug) < 3 and 1 <= int(slug) <= len(shop.PRODUCTS):
+            return redirect(f"/product/{shop.PRODUCTS[int(slug) - 1]['slug']}/", 301)
+        p = shop.BY_SLUG.get(slug)
+        return storefront("product", p["name"], p) if p else abort(404)
+
     @app.get("/cart/")
+    def cart_page():
+        return storefront("cart", "Cart")
+
+    @app.get("/checkout/")
+    def checkout():
+        return storefront("checkout", "Checkout")   # no form: never collect a real person's details
+
     @app.get("/my-account/")
-    def shop_pages(n=None):
-        return render_template("home.html", cfg=cfg, shop=True)
+    def my_account():
+        return redirect("/wp-login.php", 302)
 
     @app.get("/shop/")
-    def shop():
-        return render_template("home.html", cfg=cfg, shop=True)
+    def shop_page():
+        return storefront("shop", "Shop")
 
     @app.get("/author/<slug>/")
     def author(slug):
         if slug not in ("copperwick", "shopmanager"):
             abort(404)
-        return render_template("home.html", cfg=cfg, author=slug)
+        return storefront("author", slug)
 
     @app.get("/readme.html")
     def readme():

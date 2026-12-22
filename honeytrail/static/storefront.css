@@ -1,6 +1,6 @@
 /*
 Theme Name: Storefront
-Version: 4.5.3
+Version: 4.5.5
 Text Domain: storefront
 */
 *{box-sizing:border-box}
@@ -40,3 +40,21 @@ ul.products li.product{background:#fff;border:1px solid #eadfd2;border-radius:6p
 .site-footer{background:#2b2420;color:#c9b8a3;padding:28px 0;font-size:14px}
 .site-footer a{color:#f3e9dc}
 .error-404 .page-title{font-family:Georgia,serif;font-weight:400}
+button.button,a.button{display:inline-block;background:#2b2420;color:#f3e9dc;border:0;padding:10px 18px;border-radius:3px;font:inherit;font-size:15px;cursor:pointer}
+.product.single{display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:start}
+.product.single .thumb{height:380px;margin:0;border:1px solid #eadfd2}
+.product.single .thumb::before{bottom:120px}
+.product.single .thumb::after{bottom:214px}
+.product.single.scent-4 .thumb::after{bottom:162px}
+.product.single h1{margin:0 0 8px}
+.product.single .price{font-size:22px;margin:0 0 16px}
+form.cart{display:flex;align-items:center;gap:12px;margin:20px 0}
+input.qty{width:70px;padding:9px;border:1px solid #d9cbb9;border-radius:3px;font:inherit;background:#fff;color:inherit}
+.shop_attributes,.shop_table{width:100%;border-collapse:collapse;background:#fff}
+.shop_attributes th,.shop_attributes td,.shop_table th,.shop_table td{padding:12px;border:1px solid #eadfd2;text-align:left}
+.shop_attributes th{width:110px}
+.remove{font-size:22px;line-height:1;color:#a8603a}
+.cart_totals{margin:32px 0 0 auto;max-width:340px;background:#fff;border:1px solid #eadfd2;border-radius:6px;padding:20px 24px}
+.cart_totals h2{font-family:Georgia,serif;font-weight:400;margin:0}
+.woocommerce-message,.woocommerce-info{background:#fff;border-left:4px solid #7a4a2a;padding:16px 20px;margin:0 0 28px;display:flex;justify-content:space-between;align-items:center;gap:16px}
+@media (max-width:760px){.product.single{grid-template-columns:1fr}.product.single .thumb{height:300px}.shop_table th,.shop_table td{padding:8px}}

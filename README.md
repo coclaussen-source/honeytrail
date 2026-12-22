@@ -48,6 +48,7 @@ flowchart LR
 
 ## Safety
 
+- **Never collects shoppers' details.** The cart works, but checkout is switched off: there is no form for a name, address or card anywhere in the shop.
 - **No real person's data.** Every email is on a domain this project owns, phones use 555-01XX (the fiction block), and there are no SSNs or card numbers. All of it is generated from a secret with HMAC.
 - **Nothing to take over.** There's no PHP or database. Attacker input is never executed, saved or fetched. XML goes through `defusedxml`, and output is autoescaped.
 - **Can't attack others.** The app process can only use Unix sockets (systemd `RestrictAddressFamilies`), nftables blocks outbound traffic from the web app, nginx and the fake SSH server, port forwarding is off in Cowrie, the security group allows only 443 out, IMDSv2 is required, and the IAM role is least-privilege. The real sshd is disabled; admin access is through SSM Session Manager.

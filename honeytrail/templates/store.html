@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+{% include "_head.html" %}
+<title>{% if view != "home" %}{{ title }} &#8211; {% endif %}{{ cfg.shop_name }}</title>
+</head>
+<body class="{{ 'home ' if view == 'home' }}{{ 'single-product ' if view == 'product' }}{{ 'woocommerce-cart ' if view == 'cart' }}wp-custom-logo theme-storefront woocommerce woocommerce-no-js storefront-align-wide">
+<div id="page" class="hfeed site">
+<header id="masthead" class="site-header" role="banner">
+  <div class="col-full">
+    <div class="site-branding"><p class="site-title"><a href="{{ cfg.site_url }}/" rel="home">{{ cfg.shop_name }}</a></p>
+    <p class="site-description">Hand-poured soy candles from northwest Ohio</p></div>
+    <nav id="site-navigation" class="main-navigation"><ul id="primary-menu" class="menu">
+      <li class="menu-item"><a href="{{ cfg.site_url }}/">Home</a></li>
+      <li class="menu-item"><a href="{{ cfg.site_url }}/shop/">Shop</a></li>
+      <li class="menu-item"><a href="{{ cfg.site_url }}/my-account/">My account</a></li>
+      <li class="menu-item"><a href="{{ cfg.site_url }}/cart/">Cart{% if count %} ({{ count }}){% endif %}</a></li>
+    </ul></nav>
+  </div>
+</header>
+<div id="content" class="site-content"><div class="col-full">
+<main id="main" class="site-main">
+{% if added %}<div class="woocommerce-message" role="alert">&ldquo;{{ added.name }}&rdquo; has been added to your cart. <a href="{{ cfg.site_url }}/cart/" class="button wc-forward">View cart</a></div>{% endif %}
+{% if view == "author" %}
+  <header class="page-header"><h1 class="page-title">Author: <span>{{ title }}</span></h1></header>
+  <p>Shop news and new scents.</p>
+{% elif view == "product" %}
+  <div class="product type-product instock single scent-{{ p.n }}">
+    <span class="thumb"></span>
+    <div class="summary entry-summary">
+      <h1 class="product_title entry-title">{{ p.name }}</h1>
+      <p class="price"><span class="woocommerce-Price-amount amount">${{ p.price }}.00</span></p>
+      <p>{{ p.text }}</p>
+      <form class="cart" action="{{ cfg.site_url }}/product/{{ p.slug }}/" method="get">
+        <label for="qty">Quantity</label>
+        <input type="number" id="qty" class="qty" name="quantity" value="1" min="1" max="20">
+        <button type="submit" name="add-to-cart" value="{{ p.id }}" class="button single_add_to_cart_button">Add to cart</button>
+      </form>
+      <table class="shop_attributes"><tr><th>Scent</th><td>{{ p.notes }}</td></tr><tr><th>Burn time</th><td>{{ p.burn }}</td></tr>
+      <tr><th>Wax</th><td>Soy, cotton wick</td></tr></table>
+    </div>
+  </div>
+{% elif view == "cart" %}
+  <h1>Cart</h1>
+  {% if lines %}
+  <form class="woocommerce-cart-form" action="{{ cfg.site_url }}/cart/" method="get">
+  <table class="shop_table cart"><thead><tr><th>Product</th><th>Price</th><th>Quantity</th><th>Subtotal</th><th></th></tr></thead><tbody>
+  {% for x in lines %}<tr class="cart_item"><td><a href="{{ cfg.site_url }}/product/{{ x.p.slug }}/">{{ x.p.name }}</a></td><td>${{ x.p.price }}.00</td>
+    <td><input type="number" class="qty" name="qty_{{ x.p.id }}" value="{{ x.qty }}" min="0" max="20" aria-label="{{ x.p.name }} quantity"></td>
+    <td>${{ x.total }}.00</td><td><a href="{{ cfg.site_url }}/cart/?remove_item={{ x.p.id }}" class="remove" aria-label="Remove {{ x.p.name }}">&times;</a></td></tr>{% endfor %}
+  </tbody></table>
+  <p class="cart-actions"><button type="submit" class="button" name="update_cart" value="1">Update cart</button></p>
+  </form>
+  <div class="cart_totals"><h2>Cart totals</h2><p>Total <strong>${{ total }}.00</strong></p>
+  <a href="{{ cfg.site_url }}/checkout/" class="button checkout-button">Proceed to checkout</a></div>
+  {% else %}<p class="cart-empty">Your cart is currently empty.</p><p><a class="button wc-backward" href="{{ cfg.site_url }}/shop/">Return to shop</a></p>{% endif %}
+{% elif view == "checkout" %}
+  <h1>Checkout</h1>
+  <div class="woocommerce-info">Checkout is temporarily unavailable. We are not taking online orders right now.</div>
+  <p><a class="button" href="{{ cfg.site_url }}/cart/">Back to cart</a></p>
+{% else %}
+  <h1>{% if view == "shop" %}Shop{% else %}Small-batch candles, poured by hand{% endif %}</h1>
+  <ul class="products columns-3">
+  {% for p in products %}
+    <li class="product type-product status-publish instock scent-{{ p.n }}"><a href="{{ cfg.site_url }}/product/{{ p.slug }}/" class="woocommerce-LoopProduct-link"><span class="thumb"></span><h2 class="woocommerce-loop-product__title">{{ p.name }}</h2><span class="price"><span class="woocommerce-Price-amount amount">${{ p.price }}.00</span></span></a><a href="?add-to-cart={{ p.id }}" class="button add_to_cart_button" rel="nofollow">Add to cart</a></li>
+  {% endfor %}
+  </ul>
+{% endif %}
+</main></div></div>
+<footer id="colophon" class="site-footer"><div class="col-full"><div class="site-info">&copy; {{ cfg.shop_name }} 2025<br>
+<a href="https://woocommerce.com" rel="nofollow">Built with WooCommerce</a>.</div></div></footer>
+</div>
+<script src="{{ cfg.site_url }}/wp-content/plugins/woocommerce/assets/js/frontend/woocommerce.min.js?ver=8.2.1"></script>
+</body>
+</html>
