@@ -53,17 +53,45 @@ function duration(mins) {
 
 // --- KPI row ------------------------------------------------------------------
 function flood(s) {
-  const t = s.totals, m = s.method;
-  document.getElementById("flood-n").textContent = fmt.format(t.fake_people_released || 0);
-  document.getElementById("flood-sub").textContent =
-    fmt.format(t.people_files_completed || 0) + " full downloads and " + fmt.format(t.people_files_partial || 0) +
-    " partial (" + fmt.format(t.people_files_started || 0) + " started). " +
-    "A full one holds " + fmt.format(m.people_per_download || 0) + " people who exist nowhere else. A partial one counts only the people who were sent.";
-  document.getElementById("config-n").textContent = fmt.format(t.config_files_taken || 0);
-  const uses = t.decoy_key_uses || 0, users = t.decoy_key_users || 0;
-  document.getElementById("config-sub").textContent = "Each has its own planted passwords and a decoy AWS key, but no customers." +
-    (uses ? " Stolen decoy keys have been tried at least " + fmt.format(uses) + (uses === 1 ? " time" : " times") +
-      " from " + fmt.format(users) + (users === 1 ? " IP." : " IPs.") : "");
+  const t = s.totals, m = s.method, root = document.getElementById("flood");
+  const uses = t.decoy_key_uses || 0, people = t.fake_people_released || 0;
+  const box = (title, n, sub, small) => {
+    const d = el("div", small ? { class: "small" } : {});
+    d.append(el("h2", {}, title), el("div", { class: "flood-n" }, fmt.format(n)), el("p", { class: "note" }, sub));
+    return d;
+  };
+  const files = (t.people_files_completed || 0) + (t.people_files_partial || 0);
+  const flooded = box("Fake people released to thieves", people,
+    (people ? "In " + fmt.format(files) + (files === 1 ? " stolen list. " : " stolen lists. ") : "No customer list stolen yet. ") +
+    "Each full list holds " + fmt.format(m.people_per_download || 0) + " people who exist nowhere else.", !people);
+  const rest = [
+    box("Config files stolen", t.config_files_taken || 0, "Each one holds planted passwords and a fake Amazon key."),
+    box("Tries with the fake Amazon key", uses, uses ? "At least this many, from " + fmt.format(t.decoy_key_users || 0) + (t.decoy_key_users === 1 ? " IP." : " IPs.") : "Nobody has tried it yet."),
+  ];
+  // The flood leads as soon as it has something to show.
+  root.append(...(people ? [flooded, ...rest] : [...rest, flooded]));
+}
+
+// Findings are worked out from the live numbers, so they can't go stale. Each one
+// shows only while the data still backs it up.
+function learned(s) {
+  const t = s.totals, x = s.trackers || {}, r = s.reputation || {}, out = [];
+  if (typeof x.fastest_hours === "number") {
+    out.push(["Stolen data can be used fast.", "One thief tried the fake Amazon key " + duration(x.fastest_hours * 60) + " after stealing it."]);
+  }
+  const lists = t.people_files_started || 0, configs = t.config_files_taken || 0;
+  if (configs > lists) {
+    out.push(["So far, they want passwords more than customers.", fmt.format(configs) + " config files stolen, " + fmt.format(lists) +
+      (lists === 1 ? " customer list" : " customer lists") + ". Links to the customer lists were only added on December 23, so this could change."]);
+  }
+  const rented = (r.usage_types || []).find(u => u.label === "Data Center/Web Hosting/Transit");
+  if (rented && r.checked && rented.n / r.checked > 0.5) {
+    out.push(["Most visitors are probably bots.", Math.round(rented.n / r.checked * 100) + "% of the IPs we checked are rented servers, not homes or phones."]);
+  }
+  if (!out.length) return;
+  const root = document.getElementById("learned");
+  for (const [head, text] of out) { const li = el("li"); li.append(el("strong", {}, head), el("span", {}, text)); root.appendChild(li); }
+  document.getElementById("learned-card").hidden = false;
 }
 
 function kpis(s) {
@@ -72,7 +100,7 @@ function kpis(s) {
     ["Requests", fmt.format(t.requests), fmt.format(t.unique_ips) + " different IPs"],
     ["Countries", fmt.format(t.countries), "by IP location"],
     ["Login attempts", fmt.format(t.login_attempts), fmt.format(t.fake_logins_succeeded) + " got into the fake admin"],
-    ["Tracker hits", fmt.format(t.tracker_hits), "times planted data was seen in use"],
+    ["Caught using stolen data", fmt.format(t.tracker_hits), "different IPs or emails"],
     ["First request after launch", duration(t.minutes_to_first_request), "time until anyone found it"],
   ];
   for (const [label, value, sub] of tiles) {
@@ -219,13 +247,13 @@ function barList(title, note, rows, opts) {
 }
 
 // Shows the charts that have data, and names the empty ones in a single line.
-function addCharts(rootId, waitId, charts) {
+function addCharts(rootId, charts) {
   const waiting = [];
   for (const [title, note, rows, opts] of charts) {
     if (rows.length) document.getElementById(rootId).appendChild(barList(title, note, rows, opts || {}));
     else waiting.push(title);
   }
-  document.getElementById(waitId).textContent = waiting.length ? "Not enough data yet for: " + waiting.join(", ") + "." : "";
+  return waiting;
 }
 
 // --- Donut: only for splits of one whole into a few parts -------------------------
@@ -326,15 +354,27 @@ function who(s) {
 }
 
 function lists(s) {
-  addCharts("lists", "lists-waiting", [
+  addCharts("lists", [
     ["How they attacked", "Based on MITRE ATT&CK, the standard list of attack methods. Best-effort labels.",
       (s.techniques || []).slice(0, 8).map(t => ({ label: TECH_TEXT[t.id] || t.name, raw: t.id, n: t.n, ips: t.ips })), { unit: " times" }],
-    ["Pages they asked for most", null, (s.top_paths || []).map(p => { const n = pathName(p.label); return n ? { ...p, label: n, raw: p.label } : p; })],
     ["Top countries", "By IP location, which is often a rented server or VPN", (s.countries || []).slice(0, 8).map(c => ({ label: c.name, n: c.n }))],
+  ]);
+}
+
+function more(s) {
+  const x = s.ssh || {};
+  const waiting = addCharts("more-lists", [
+    ["Pages they asked for most", null, (s.top_paths || []).map(p => { const n = pathName(p.label); return n ? { ...p, label: n, raw: p.label } : p; })],
     ["Top networks", "The company that owns the connection", (s.networks || []).slice(0, 8).map(a => ({ label: a.org, raw: "AS" + a.asn, n: a.n }))],
     ["Usernames tried", null, s.top_usernames || [], { mono: true, unit: " attempts" }],
     ["Passwords tried", "Common passwords and planted ones only", s.top_passwords || [], { mono: true, unit: " attempts" }],
+    ["What connected over SSH", "The program each visitor used", groupBy(x.clients || [], sshClient), { unit: " connections" }],
+    ["SSH commands typed most", "Shortened to 100 characters", x.top_commands || [], { mono: true, unit: " times" }],
+    ["SSH usernames tried", null, x.top_usernames || [], { mono: true, unit: " attempts" }],
+    ["SSH passwords tried", "Common passwords only", x.top_passwords || [], { mono: true, unit: " attempts" }],
+    ["Sites they tried to download from", "Never reached: the firewall blocks it", x.download_hosts || [], { mono: true, unit: " attempts" }],
   ]);
+  document.getElementById("more-waiting").textContent = waiting.length ? "Not enough data yet for: " + waiting.join(", ") + "." : "";
 }
 
 // --- SSH honeypot -------------------------------------------------------------
@@ -356,14 +396,9 @@ function ssh(s) {
     ["Files uploaded", fmt.format(x.file_uploads), "kept 7 days, hashes kept for good"],
   ]);
   const acts = (s.intent && s.intent.ssh) || [];
-  addCharts("ssh-lists", "ssh-waiting", [
+  addCharts("ssh-lists", [
     ["What they did inside", acts.length ? "What " + fmt.format(s.intent.ssh_ips) + (s.intent.ssh_ips === 1 ? " IP" : " IPs") + " did after getting in. One IP can count in several. Nothing they uploaded was run." : null, acts, { unit: " IPs" }],
-    ["What connected", "The program each visitor used", groupBy(x.clients || [], sshClient), { unit: " connections" }],
     ["Where SSH visitors came from", "By IP location", (x.countries || []).slice(0, 8).map(c => ({ label: c.name, n: c.n })), { unit: " connections" }],
-    ["Commands typed most", "Shortened to 100 characters", x.top_commands || [], { mono: true, unit: " times" }],
-    ["SSH usernames tried", null, x.top_usernames || [], { mono: true, unit: " attempts" }],
-    ["SSH passwords tried", "Common passwords only", x.top_passwords || [], { mono: true, unit: " attempts" }],
-    ["Sites they tried to download from", "Never reached: the firewall blocks it", x.download_hosts || [], { mono: true, unit: " attempts" }],
   ]);
 }
 
@@ -413,20 +448,13 @@ const CONF_TEXT = { high: "Certain", medium: "Likely", low: "Maybe" };
 function trackers(s) {
   const t = s.totals, x = s.trackers || {}, rows = x.recent || [], places = x.by_country || [], aims = s.intent || {};
   const files = (t.config_files_taken || 0) + (t.people_files_completed || 0) + (t.people_files_partial || 0);
-  const uses = t.decoy_key_uses || 0, users = t.decoy_key_users || 0;
+  const uses = t.decoy_key_uses || 0;
   const many = (n, one, more) => fmt.format(n) + " " + (n === 1 ? one : more);
   const story = document.getElementById("trail-story");
   if (!files && !rows.length) { story.textContent = "Nothing has been stolen yet."; return; }
-  story.textContent = "Thieves took " + many(files, "file", "files") + "." +
-    (uses ? " Then the fake Amazon key hidden in the config files was tried at least " + many(uses, "time", "times") + ", from " + many(users, "IP", "IPs") + ". The key opens nothing, so they got nothing." :
-      (rows.length ? "" : " Nobody has been caught using them yet."));
-
-  const steps = document.getElementById("trail-steps");
-  const step = (label, value, sub) => { const li = el("li"); li.append(el("div", { class: "label" }, label), el("div", { class: "value" }, value), el("div", { class: "sub" }, sub)); steps.appendChild(li); };
-  step("1. Stolen", fmt.format(files), "files taken from the shop");
-  step("2. Used", fmt.format(uses || rows.length), uses ? "tries with the fake Amazon key" : "times planted data was used");
-  step("3. Spread", fmt.format(places.length), places.length === 1 ? "country it was used from" : "countries it was used from");
-  step("Fastest", x.fastest_hours === null || x.fastest_hours === undefined ? "-" : duration(x.fastest_hours * 60), "from stealing a file to using it");
+  story.textContent = !rows.length ? "Files have been stolen, but nobody has been caught using them yet." :
+    (uses ? "The fake Amazon key" : "Stolen data") + (places.length ? " has been used from " + many(places.length, "country", "countries") : " has been used") + " so far." +
+    (uses ? " It opens nothing, so they got nothing." : "");
 
   const charts = document.getElementById("trail-charts");
   const shown = (aims.aws_key_ips || 0), hidden = aims.aws_key_ips_unrecorded || 0;
@@ -491,7 +519,7 @@ async function main() {
   document.getElementById("m-path").textContent = s.method.min_ips_to_publish_path;
   document.getElementById("m-cred").textContent = s.method.min_ips_to_publish_credential;
   if (s.method.min_ips_to_publish_command) document.getElementById("m-cmd").textContent = s.method.min_ips_to_publish_command;
-  flood(s); kpis(s); hourly(s); trackers(s); mail(s); who(s); lists(s); campaigns(s); ssh(s);
+  flood(s); learned(s); kpis(s); hourly(s); trackers(s); mail(s); who(s); lists(s); campaigns(s); ssh(s); more(s);
   await map(s);
 }
 main();
