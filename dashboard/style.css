@@ -49,7 +49,7 @@ h2 { font-size: 16px; margin: 0; font-weight: 600; }
 .card-head .note { flex-basis: 100%; }
 .note { color: var(--text-secondary); font-size: 13px; margin: 2px 0 0; }
 
-.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 12px; margin-bottom: 16px; }
 .kpi { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
 .kpi .label { color: var(--text-secondary); font-size: 13px; }
 .kpi .value { font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; margin-top: 2px; }
