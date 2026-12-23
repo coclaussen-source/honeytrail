@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.retry.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: aws-actions/configure-aws-credentials@v4
@@ -31,5 +31,13 @@ jobs:
         run: aws s3 cp "s3://${{ vars.DATA_BUCKET }}/stats/stats.json" dashboard/stats.json || echo "no stats yet; demo data will show"
       - uses: actions/upload-pages-artifact@v3
         with: {path: dashboard}
+      # GitHub sometimes can't see the upload yet a second after it finishes
+      # ("No artifacts named github-pages"), so wait and try once more.
       - id: deploy
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - if: ${{ steps.deploy.outcome == 'failure' }}
+        run: sleep 30
+      - id: retry
+        if: ${{ steps.deploy.outcome == 'failure' }}
         uses: actions/deploy-pages@v4
