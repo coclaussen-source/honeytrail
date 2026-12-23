@@ -15,7 +15,7 @@ AWS_GOALS = {
     "Send email or texts": (
         "GetAccount GetSendQuota GetSendStatistics GetAccountSendingEnabled ListIdentities ListEmailIdentities "
         "VerifyEmailIdentity VerifyDomainIdentity CreateEmailIdentity PutAccountDetails SendEmail SendRawEmail "
-        "GetSMSAttributes GetSMSSandboxAccountStatus Publish"),
+        "ListVerifiedEmailAddresses GetIdentityVerificationAttributes GetSMSAttributes GetSMSSandboxAccountStatus Publish"),
     "Find or start servers": (
         "DescribeInstances DescribeInstanceTypes DescribeRegions DescribeImages DescribeAccountAttributes "
         "DescribeVpcs DescribeSecurityGroups DescribeKeyPairs CreateKeyPair CreateSecurityGroup RunInstances "
@@ -30,6 +30,29 @@ AWS_GOALS = {
     "Use paid AI models": (
         "ListFoundationModels ListInferenceProfiles InvokeModel InvokeModelWithResponseStream Converse ConverseStream"),
 }
+# What each web request was after, in plain words. First match wins. Only these
+# labels and their totals are published, never the paths behind them.
+WANTED = [(label, re.compile(rx, re.I)) for label, rx in (
+    ("Passwords and secret files", r"\.env|wp-config|\.git|\.aws|\.ssh|\.npmrc|\.docker|credential|secret|\.ya?ml$|"
+                                   r"config[\w.-]*(\.(json|js|php|ini|bak|old|txt|xml))?$|settings\.|phpinfo|debug|_log$|\.log$"),
+    ("Customer files and backups", r"\.(sql|csv|zip|gz|tgz|tar|rar|7z|bak|xlsx?|sqlite|db)$|backup|dump|export|wp-snapshots|"
+                                   r"^/(old|sql|db|data|files)/?$|wp-content/uploads"),
+    ("Ways to log in", r"wp-login|wp-admin|xmlrpc|login|signin|/admin|phpmyadmin|adminer|/users|author"),
+    ("Looking at the shop", r"^/$|^/(shop|cart|checkout|my-account|product|feed)\b|favicon|robots\.txt|sitemap|"
+                            r"\.(css|js|png|jpe?g|svg|ico|webp|woff2?)$|^/\.well-known|^/wp-json/?$"),
+)]
+BREAK_IN = {"T1190", "T1059.004", "T1505.003"}
+
+
+def wanted(path, techniques):
+    if BREAK_IN & set(techniques or ()):
+        return "Known security holes"
+    for label, rx in WANTED:
+        if rx.search(path):
+            return label
+    return "Other pages and probes"
+
+
 ACTION_GOAL = {a: goal for goal, names in AWS_GOALS.items() for a in names.split()}
 OTHER_AWS = "Something else"
 

@@ -593,3 +593,21 @@ def test_shop_never_asks_for_personal_details(env):
         assert not re.search(r'type="(text|email|tel|password)"', body), p
     assert client.get("/product/3/").headers["Location"].endswith("/product/cinnamon-orchard/")
     assert client.get("/product/nope/").status_code == 404
+
+
+def test_plain_words_for_what_visitors_wanted():
+    from stats.intent import ACTION_GOAL, wanted
+    for path, label in {"/": "Looking at the shop", "/.env": "Passwords and secret files", "/wp-config.php.bak": "Passwords and secret files",
+                        "/backup.sql": "Customer files and backups", "/exports/customers.csv": "Customer files and backups",
+                        "/wp-login.php": "Ways to log in", "/wp-content/themes/storefront/style.css": "Looking at the shop",
+                        "/wp-content/plugins/woocommerce/assets/js/frontend/woocommerce.min.js": "Looking at the shop",
+                        "/zzz": "Other pages and probes"}.items():
+        assert wanted(path, []) == label, path
+    assert wanted("/x", ["T1190"]) == "Known security holes"
+    assert ACTION_GOAL["ListVerifiedEmailAddresses"] == "Send email or texts"
+
+
+def test_stolen_data_is_totalled_by_country():
+    from stats.build_stats import tracker_countries
+    rows = [{"seen_from": "France", "uses": 21}, {"seen_from": "France", "uses": 5}, {"seen_from": "Brazil"}, {"tracker": "email"}]
+    assert tracker_countries(rows) == [{"label": "France", "n": 26, "hits": 2}, {"label": "Brazil", "n": 1, "hits": 1}]

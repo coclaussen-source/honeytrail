@@ -39,6 +39,17 @@
 
   <section class="kpis" id="kpis" aria-label="Headline numbers"></section>
 
+  <section class="card" aria-labelledby="trail-h">
+    <div class="card-head"><h2 id="trail-h" class="big">Following the stolen data</h2>
+      <p class="note">Every stolen file is bait with something traceable inside. When a thief uses it, it shows up here.</p></div>
+    <p class="story" id="trail-story"></p>
+    <ol class="steps" id="trail-steps"></ol>
+    <div class="charts-2" id="trail-charts"></div>
+    <div id="trail-table"></div>
+  </section>
+
+  <section class="grid-2" id="who"></section>
+
   <section class="card">
     <div class="card-head"><h2>Where requests come from</h2><p class="note">Locations are rounded to about 10 km. Most are VPNs, proxies and rented servers, not where a person sits.</p></div>
     <div class="map-wrap" id="map"></div>
@@ -46,42 +57,24 @@
 
   <section class="card">
     <div class="card-head">
-      <h2>Requests per hour, last 7 days</h2>
+      <h2>Requests per hour</h2>
       <button type="button" class="toggle" id="hourly-toggle" aria-pressed="false">Show table</button>
     </div>
     <div class="chart" id="hourly"></div>
     <div class="table-view" id="hourly-table" hidden></div>
   </section>
 
-  <section class="grid-2">
-    <div class="card">
-      <div class="card-head"><h2>Following the stolen data</h2><p class="note">Each hit is a planted record, password or key showing up after it was taken.</p></div>
-      <div id="trackers"></div>
-    </div>
-    <div class="card">
-      <div class="card-head"><h2>Trap email vs. the control group</h2><p class="note">Published addresses were in the stolen data. Control addresses were never published anywhere, so mail to them is background spam.</p></div>
-      <div id="mail"></div>
-    </div>
-  </section>
-
-  <section class="ssh-section" id="intent-section" aria-labelledby="intent-h" hidden>
-    <div class="section-head">
-      <h2 id="intent-h">What they tried to do</h2>
-      <p class="note">Sorted by what each action is commonly used for, so treat these as likely goals, not proof. One IP can count toward several.</p>
-    </div>
-    <div class="grid-2" id="intent"></div>
-  </section>
-
-  <section class="grid-3" id="lists"></section>
+  <section class="grid-2" id="lists"></section>
+  <p class="note waiting" id="lists-waiting"></p>
 
   <section class="grid-2">
     <div class="card">
-      <div class="card-head"><h2>Campaigns</h2><p class="note">Groups of 3 or more IPs that ran the exact same steps. Same script, usually same botnet.</p></div>
+      <div class="card-head"><h2>Groups working together</h2><p class="note">3 or more IPs that did the exact same steps in the same order. That usually means one script or one botnet.</p></div>
       <div id="campaigns"></div>
     </div>
     <div class="card">
-      <div class="card-head"><h2>Were these visitors already known?</h2><p class="note">Every IP that connected, looked up on AbuseIPDB, a shared list of reported IPs. Includes harmless crawlers. Only totals are shown.</p></div>
-      <div id="reputation"></div>
+      <div class="card-head"><h2>Did the fake people get spam?</h2><p class="note">Stolen addresses are compared with secret ones we never published. If the stolen ones get more mail, thieves are using the list.</p></div>
+      <div id="mail"></div>
     </div>
   </section>
 
@@ -91,11 +84,12 @@
       <p class="note">Port 22 runs Cowrie, a fake Linux shell. Bots that log in get a pretend machine: nothing they type runs, and nothing they download can reach the internet.</p>
     </div>
     <div class="kpis" id="ssh-kpis"></div>
-    <div class="grid-3" id="ssh-lists"></div>
+    <div class="grid-2" id="ssh-lists"></div>
+    <p class="note waiting" id="ssh-waiting"></p>
   </section>
 
   <footer class="foot">
-    <p>How this is counted: IP addresses are never published. A page path appears only after at least <span id="m-path">3</span> different IPs requested it; a username or password only after <span id="m-cred">5</span>; an SSH command or download host only after <span id="m-cmd">3</span>. Web addresses and IPs inside commands are made unclickable (hxxp, [.]). Passwords appear only if they are on a common-password list or were planted by the honeypot. &quot;What they tried to do&quot; uses fixed labels, so it can include something only one IP did. Attack labels use MITRE ATT&amp;CK and are best-effort.</p>
+    <p>How this is counted: IP addresses are never published. A page path appears only after at least <span id="m-path">3</span> different IPs requested it; a username or password only after <span id="m-cred">5</span>; an SSH command or download host only after <span id="m-cmd">3</span>. Web addresses and IPs inside commands are made unclickable (hxxp, [.]). Passwords appear only if they are on a common-password list or were planted by the honeypot. &quot;What they were after&quot; and similar charts use fixed labels, so they can include something only one IP did. They show what an action is commonly used for, not proof of a motive. Attack labels use MITRE ATT&amp;CK and are best-effort.</p>
     <p>All data on the honeypot is fabricated. Email addresses use domains owned by this project, phone numbers use the 555-01XX range reserved for fiction, and there are no SSNs or card numbers.</p>
     <p>This product includes GeoLite2 data created by MaxMind, available from <a href="https://www.maxmind.com">https://www.maxmind.com</a>.</p>
   </footer>

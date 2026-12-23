@@ -30,7 +30,7 @@ from honeytrail.eventlog import pw_hmac, pw_key  # noqa: E402
 from honeytrail.config import load as load_config  # noqa: E402
 from honeytrail.datagen import Store  # noqa: E402
 from honeytrail.state import State  # noqa: E402
-from stats.intent import Intent  # noqa: E402
+from stats.intent import Intent, wanted  # noqa: E402
 from stats.reputation import Reputation, summarize  # noqa: E402
 
 _CTRL = re.compile(r"[\x00-\x1f\x7f]")
@@ -399,6 +399,17 @@ def key_use_rows(uses, dumps_state, geo, intent):
     return rows
 
 
+def tracker_countries(rows):
+    """Where stolen data was used from: tries and hits per country."""
+    out = {}
+    for r in rows:
+        if r.get("seen_from"):
+            c = out.setdefault(safe(r["seen_from"], 60), {"n": 0, "hits": 0})
+            c["n"] += r.get("uses", 1)
+            c["hits"] += 1
+    return [{"label": k, **v} for k, v in sorted(out.items(), key=lambda kv: (-kv[1]["n"], kv[0]))]
+
+
 def ignored_networks(text):
     """HT_IGNORE_IPS: the owner's own addresses (comma-separated IPs or CIDRs)."""
     return [ipaddress.ip_network(x.strip(), strict=False) for x in (text or "").split(",") if x.strip()]
@@ -460,6 +471,7 @@ def build(args, cfg):
     camps = Campaigns()
     intent = Intent()
     activity = Counter()
+    aims, aim_ips = Counter(), defaultdict(set)
     dumps_state = {}
     if args.state and os.path.exists(args.state):
         dumps_state = State(args.state).all_dumps()
@@ -494,6 +506,9 @@ def build(args, cfg):
                 daily[ts.strftime("%Y-%m-%d")] += 1
             p = e.get("path") or "/"
             paths[p] += 1
+            aim = wanted(p, e.get("techniques"))
+            aims[aim] += 1
+            aim_ips[aim].add(ip)
             path_ips[p].add(ip)
             for t in e.get("techniques") or []:
                 tech[t] += 1
@@ -609,7 +624,10 @@ def build(args, cfg):
         "trackers": {
             "by_type": dict(Counter(r["tracker"] for r in tracker_rows)),
             "recent": tracker_rows[:50],
+            "by_country": tracker_countries(tracker_rows),
+            "fastest_hours": min((r["hours_after_theft"] for r in tracker_rows if "hours_after_theft" in r), default=None),
         },
+        "wanted": [{"label": a, "n": n, "ips": len(aim_ips[a])} for a, n in aims.most_common()],
         "intent": intent.result(),
         "mail": mail,
         "ssh": ssh.summary(),

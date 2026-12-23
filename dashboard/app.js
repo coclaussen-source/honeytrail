@@ -41,7 +41,8 @@ function ago(iso) {
   const mins = Math.round((Date.now() - Date.parse(iso)) / 60000);
   if (mins < 1) return "just now";
   if (mins < 60) return mins + " min ago";
-  return Math.round(mins / 60) + " h ago";
+  if (mins < 2880) return Math.round(mins / 60) + " h ago";
+  return Math.round(mins / 1440) + " days ago";
 }
 function duration(mins) {
   if (mins === null || mins === undefined) return "-";
@@ -71,7 +72,7 @@ function kpis(s) {
     ["Requests", fmt.format(t.requests), fmt.format(t.unique_ips) + " different IPs"],
     ["Countries", fmt.format(t.countries), "by IP location"],
     ["Login attempts", fmt.format(t.login_attempts), fmt.format(t.fake_logins_succeeded) + " got into the fake admin"],
-    ["Tracker hits", fmt.format(t.tracker_hits), fmt.format(t.tracker_hits_high) + " high confidence"],
+    ["Tracker hits", fmt.format(t.tracker_hits), "times planted data was seen in use"],
     ["First request after launch", duration(t.minutes_to_first_request), "time until anyone found it"],
   ];
   for (const [label, value, sub] of tiles) {
@@ -114,7 +115,8 @@ async function map(s) {
 // --- Hourly bars -------------------------------------------------------------------
 function hourly(s) {
   const root = document.getElementById("hourly");
-  const data = s.hourly || [];
+  // Leave out the empty hours before the shop went live.
+  const data = (s.hourly || []).filter(d => !s.launch_at || Date.parse(d.t) + 3600000 > Date.parse(s.launch_at));
   if (!data.length) { root.appendChild(el("p", { class: "empty" }, "No requests in the last 7 days.")); return; }
   const draw = () => {
     clear(root);
@@ -132,7 +134,7 @@ function hourly(s) {
     }
     const bw = iw / data.length, gap = bw > 4 ? 1 : 0;
     data.forEach((d, i) => {
-      if (d.t.endsWith("T00:00Z")) {
+      if (d.t.endsWith("T00:00Z") || (i === 0 && Number(d.t.slice(11, 13)) < 18)) {
         const t = svg("text", { x: m.l + i * bw, y: H - 8 });
         t.textContent = new Date(d.t).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
         axis.appendChild(t);
@@ -201,8 +203,9 @@ function barList(title, note, rows, opts) {
   const ul = el("ul", { class: "barlist" });
   for (const r of rows) {
     const li = el("li");
-    li.append(el("span", { class: "name" + (opts.mono ? " mono" : ""), title: r.label }, r.label),
-              el("span", { class: "val" }, fmt.format(r.n)));
+    const name = el("span", { class: "name" + (opts.mono ? " mono" : ""), title: r.raw || r.label }, r.label);
+    if (r.raw) name.appendChild(el("span", { class: "raw" }, r.raw));
+    li.append(name, el("span", { class: "val" }, fmt.format(r.n) + (r.share ? " (" + r.share + ")" : "")));
     const track = el("div", { class: "track" }), fill = el("div", { class: "fill" });
     fill.style.width = Math.max(2, (r.n / max) * 100) + "%";
     track.appendChild(fill);
@@ -215,33 +218,123 @@ function barList(title, note, rows, opts) {
   return card;
 }
 
-function lists(s) {
-  const root = document.getElementById("lists");
-  root.append(
-    barList("Attack techniques", "MITRE ATT&CK, best-effort labels", (s.techniques || []).map(t => ({ label: `${t.id} ${t.name}`, n: t.n, ips: t.ips })), {}),
-    barList("Most requested paths", null, s.top_paths || [], { mono: true }),
-    barList("Usernames tried", null, s.top_usernames || [], { mono: true, unit: " attempts" }),
-    barList("Passwords tried", "Common passwords and planted ones only", s.top_passwords || [], { mono: true, unit: " attempts" }),
-    barList("Countries", "By IP location", (s.countries || []).map(c => ({ label: c.name, n: c.n })), {}),
-    barList("Networks", "Who owns the IP range", (s.networks || []).map(a => ({ label: `${a.org} (AS${a.asn})`, n: a.n })), {}),
-  );
+// Shows the charts that have data, and names the empty ones in a single line.
+function addCharts(rootId, waitId, charts) {
+  const waiting = [];
+  for (const [title, note, rows, opts] of charts) {
+    if (rows.length) document.getElementById(rootId).appendChild(barList(title, note, rows, opts || {}));
+    else waiting.push(title);
+  }
+  document.getElementById(waitId).textContent = waiting.length ? "Not enough data yet for: " + waiting.join(", ") + "." : "";
 }
 
-// --- What they tried to do ------------------------------------------------------
-function intent(s) {
-  const x = s.intent;
-  if (!x) return;   // stats.json from before this section existed
-  const plural = n => fmt.format(n) + (n === 1 ? " IP" : " IPs");
-  const missing = x.aws_key_ips_unrecorded
-    ? " For " + fmt.format(x.aws_key_ips_unrecorded) + " more " + (x.aws_key_ips_unrecorded === 1 ? "IP" : "IPs") + ", only the time and place were recorded." : "";
-  const aws = (x.aws_key || []).map(g => ({ label: g.label + (g.actions.length ? " (" + g.actions.join(", ") + ")" : ""), n: g.n }));
-  document.getElementById("intent").append(
-    barList("With the stolen AWS key", "What " + plural(x.aws_key_ips) + " asked Amazon to do. The key opens nothing." + missing, aws,
-      { unit: " IPs", empty: "No recorded actions yet." }),
-    barList("Inside the fake SSH server", "What " + plural(x.ssh_ips) + " did after getting in. Nothing they uploaded was run.", x.ssh || [],
-      { unit: " IPs", empty: "Nobody has typed a command yet." }),
-  );
-  document.getElementById("intent-section").hidden = false;
+// --- Donut: only for splits of one whole into a few parts -------------------------
+function donut(title, note, rows, unit) {
+  const card = el("div", { class: "card" }), head = el("div", { class: "card-head" });
+  head.append(el("h2", {}, title), el("p", { class: "note" }, note));
+  card.appendChild(head);
+  const total = rows.reduce((a, r) => a + r.n, 0);
+  if (!total) { card.appendChild(el("p", { class: "empty" }, "Nothing to show yet.")); return card; }
+  const pct = n => { const p = n / total * 100; return p > 0 && p < 1 ? "<1%" : Math.round(p) + "%"; };
+  const wrap = el("div", { class: "donut" });
+  const box = svg("svg", { viewBox: "0 0 200 200", role: "img", "aria-label": title + ": " + rows.map(r => r.label + " " + pct(r.n)).join(", ") });
+  const list = el("ul", { class: "legend" });
+  const C = 2 * Math.PI * 78;
+  let at = 0;
+  rows.forEach((r, i) => {
+    const len = r.n / total * C, slot = "s" + (i + 1);
+    // The 2-unit gap keeps neighbouring slices apart without an outline.
+    const arc = svg("circle", { cx: 100, cy: 100, r: 78, class: "slice " + slot, "stroke-dasharray": Math.max(len - (rows.length > 1 ? 2 : 0), 1) + " " + C,
+      "stroke-dashoffset": -at, transform: "rotate(-90 100 100)" });
+    const li = el("li");
+    li.append(el("span", { class: "swatch " + slot }), el("span", { class: "name" }, r.label),
+      el("span", { class: "val" }, fmt.format(r.n)), el("span", { class: "pct" }, pct(r.n)));
+    for (const n of [arc, li]) {
+      n.addEventListener("mousemove", e => { arc.classList.add("active"); showTip(e, r.label, [fmt.format(r.n) + " " + unit + " (" + pct(r.n) + ")", ...(r.ips ? [fmt.format(r.ips) + " different IPs"] : [])]); });
+      n.addEventListener("mouseleave", () => { arc.classList.remove("active"); hideTip(); });
+    }
+    box.appendChild(arc); list.appendChild(li);
+    at += len;
+  });
+  const n = svg("text", { x: 100, y: 101, class: "donut-n" }), u = svg("text", { x: 100, y: 121, class: "donut-u" });
+  n.textContent = fmt.format(total); u.textContent = unit;
+  box.append(n, u);
+  wrap.append(box, list);
+  card.appendChild(wrap);
+  return card;
+}
+
+// --- Plain names for raw values. The raw value stays beside or behind them. --------
+const TECH_TEXT = {
+  "T1595.002": "Scanning for weak spots", "T1552.001": "Looking for passwords in files", "T1059.004": "Typing commands on the server",
+  T1190: "Trying a known security hole", T1110: "Guessing passwords", T1589: "Listing the site's users", T1105: "Bringing in their own tools",
+  T1078: "Logging in with a working password", "T1505.003": "Trying to plant a back door", "T1070.004": "Deleting files to hide tracks",
+  T1082: "Checking what the machine is", T1213: "Taking the customer database",
+};
+const PATH_TEXT = [
+  [/^\/$/, "Homepage"], [/^\/favicon/, "Site icon"], [/^\/robots\.txt$/, "Crawler rules (robots.txt)"], [/^\/shop\//, "Shop page"],
+  [/^\/cart\//, "Cart"], [/^\/wp-json\/wp\/v2\/users/, "List of site users"], [/^\/wp-json/, "WordPress data feed"],
+  [/^\/wp-login\.php/, "Login page"], [/^\/xmlrpc\.php/, "Remote login (XML-RPC)"], [/^\/wp-admin/, "Admin area"],
+  [/^\/\.env/, "Secret settings file"], [/^\/wp-config/, "WordPress config backup"], [/^\/\.git/, "Source code history"],
+  [/\.(sql|zip|gz)$/, "Database backup"], [/\.csv$/, "Customer list"], [/^\/wp-content\/uploads/, "Uploads folder"],
+  [/\.css$/, "Page styling"], [/\.js$/, "Page script"], [/^\/feed/, "News feed"], [/debug\.log$|error_log$/, "Error log"],
+];
+function pathName(p) { const m = PATH_TEXT.find(([rx]) => rx.test(p)); return m ? m[1] : null; }
+
+function campaignName(c) {
+  const steps = c.label.split(" → "), any = rx => steps.some(p => rx.test(p));
+  if (c.kind === "SSH commands") return any(/authorized_keys|\.ssh/) ? "Trying to keep SSH access" : "Running the same SSH commands";
+  if (any(/\.env|wp-config|\.git|\.aws|credential/)) return "Hunting for passwords";
+  if (any(/\.(sql|csv|zip|gz)$|backup/)) return "Hunting for customer data";
+  if (any(/wp-login|xmlrpc|wp-admin/)) return "Trying to log in";
+  if (any(/console|server-status|actuator|manager/)) return "Looking for exposed server tools";
+  if (any(/\.(css|js)$/)) return "Loading the whole shop like a real browser";
+  if (steps.every(p => /^\/$|favicon|robots/.test(p))) return any(/robots/) ? "Checking the crawler rules" : "Quick look at the homepage";
+  return "Checking the same list of pages";
+}
+
+function sshClient(v) {
+  if (/^(GET|POST|HEAD) /.test(v)) return "Web request at the wrong door";
+  if (/^\\x16/.test(v)) return "Encrypted web request at the wrong door";
+  if (/OpenSSH/.test(v)) return "OpenSSH, the standard tool";
+  if (/SSH-2\.0-Go/.test(v)) return "Script written in Go";
+  if (/paramiko|asyncssh/i.test(v)) return "Script written in Python";
+  if (/libssh/i.test(v)) return "Script using libssh";
+  if (/^SSH-/.test(v)) return "Another SSH program";
+  return "Not real SSH";
+}
+function groupBy(rows, name) {
+  const m = new Map();
+  for (const r of rows) m.set(name(r.label), (m.get(name(r.label)) || 0) + r.n);
+  return [...m].map(([label, n]) => ({ label, n })).sort((a, b) => b.n - a.n);
+}
+
+function who(s) {
+  const root = document.getElementById("who"), r = s.reputation || {};
+  if ((s.wanted || []).length) root.appendChild(donut("What visitors were after", "Every web request, sorted by what it asked for.", s.wanted, "requests"));
+  const kinds = { "Data Center/Web Hosting/Transit": "Rented servers", "Fixed Line ISP": "Home or office internet", "Mobile ISP": "Phones" };
+  const nets = groupBy((r.usage_types || []), l => kinds[l] || "Everything else").sort((a, b) => (a.label === "Everything else") - (b.label === "Everything else"));
+  if (!r.checked) return;
+  const card = donut("What kind of internet they use", "What kind of connection each IP uses. Rented servers usually mean bots, not people at home.", nets, "IPs");
+  const known = el("div", { class: "meter-row" });
+  known.append(el("span", {}, "Already reported by others on AbuseIPDB"), el("strong", {}, r.pct_already_reported + "%"));
+  const track = el("div", { class: "track" }), fill = el("div", { class: "fill" });
+  fill.style.width = Math.max(0, Math.min(100, Number(r.pct_already_reported) || 0)) + "%";
+  track.appendChild(fill); known.appendChild(track);
+  card.append(known, el("p", { class: "note" }, "The other " + r.pct_unknown + "% had no reports there in 90 days. " + fmt.format(r.checked) + " IPs checked. Includes harmless crawlers."));
+  root.appendChild(card);
+}
+
+function lists(s) {
+  addCharts("lists", "lists-waiting", [
+    ["How they attacked", "Based on MITRE ATT&CK, the standard list of attack methods. Best-effort labels.",
+      (s.techniques || []).slice(0, 8).map(t => ({ label: TECH_TEXT[t.id] || t.name, raw: t.id, n: t.n, ips: t.ips })), { unit: " times" }],
+    ["Pages they asked for most", null, (s.top_paths || []).map(p => { const n = pathName(p.label); return n ? { ...p, label: n, raw: p.label } : p; })],
+    ["Top countries", "By IP location, which is often a rented server or VPN", (s.countries || []).slice(0, 8).map(c => ({ label: c.name, n: c.n }))],
+    ["Top networks", "The company that owns the connection", (s.networks || []).slice(0, 8).map(a => ({ label: a.org, raw: "AS" + a.asn, n: a.n }))],
+    ["Usernames tried", null, s.top_usernames || [], { mono: true, unit: " attempts" }],
+    ["Passwords tried", "Common passwords and planted ones only", s.top_passwords || [], { mono: true, unit: " attempts" }],
+  ]);
 }
 
 // --- SSH honeypot -------------------------------------------------------------
@@ -262,14 +355,16 @@ function ssh(s) {
     ["Download attempts", fmt.format(x.download_attempts), "all blocked by the firewall"],
     ["Files uploaded", fmt.format(x.file_uploads), "kept 7 days, hashes kept for good"],
   ]);
-  document.getElementById("ssh-lists").append(
-    barList("Commands run in the fake shell", "Shortened to 100 characters", x.top_commands || [], { mono: true, unit: " times", empty: "No commands yet." }),
-    barList("SSH usernames tried", null, x.top_usernames || [], { mono: true, unit: " attempts" }),
-    barList("SSH passwords tried", "Common passwords only", x.top_passwords || [], { mono: true, unit: " attempts" }),
-    barList("Hosts bots tried to download from", "Where download commands pointed (never reached)", x.download_hosts || [], { mono: true, unit: " attempts" }),
-    barList("SSH clients", "The software bots identify as", x.clients || [], { mono: true, unit: " connections" }),
-    barList("SSH countries", "By IP location", (x.countries || []).map(c => ({ label: c.name, n: c.n })), { unit: " connections" }),
-  );
+  const acts = (s.intent && s.intent.ssh) || [];
+  addCharts("ssh-lists", "ssh-waiting", [
+    ["What they did inside", acts.length ? "What " + fmt.format(s.intent.ssh_ips) + (s.intent.ssh_ips === 1 ? " IP" : " IPs") + " did after getting in. One IP can count in several. Nothing they uploaded was run." : null, acts, { unit: " IPs" }],
+    ["What connected", "The program each visitor used", groupBy(x.clients || [], sshClient), { unit: " connections" }],
+    ["Where SSH visitors came from", "By IP location", (x.countries || []).slice(0, 8).map(c => ({ label: c.name, n: c.n })), { unit: " connections" }],
+    ["Commands typed most", "Shortened to 100 characters", x.top_commands || [], { mono: true, unit: " times" }],
+    ["SSH usernames tried", null, x.top_usernames || [], { mono: true, unit: " attempts" }],
+    ["SSH passwords tried", "Common passwords only", x.top_passwords || [], { mono: true, unit: " attempts" }],
+    ["Sites they tried to download from", "Never reached: the firewall blocks it", x.download_hosts || [], { mono: true, unit: " attempts" }],
+  ]);
 }
 
 // --- Campaigns and reputation ---------------------------------------------------
@@ -277,30 +372,20 @@ function campaigns(s) {
   const root = document.getElementById("campaigns");
   const rows = s.campaigns || [];
   if (!rows.length) { root.appendChild(el("p", { class: "empty" }, "No campaigns yet. It takes 3 IPs doing the same thing.")); return; }
-  const ul = el("ul", { class: "hits" });
+  const max = Math.max(...rows.map(c => c.ips));
+  const ul = el("ul", { class: "barlist" });
   for (const c of rows.slice(0, 6)) {
-    const li = el("li");
-    li.appendChild(el("span", { class: "badge medium" }, fmt.format(c.ips) + " IPs"));
-    li.appendChild(el("span", { class: "mono campaign" }, c.label));
-    const meta = [c.kind, fmt.format(c.countries) + " countries", fmt.format(c.networks) + " networks"];
-    if (c.top_country) meta.push("mostly " + c.top_country);
-    if (c.first_seen) meta.push(c.first_seen === c.last_seen ? c.first_seen : c.first_seen + " to " + c.last_seen);
-    li.appendChild(el("div", { class: "meta" }, meta.join(" · ")));
+    const li = el("li"), track = el("div", { class: "track" }), fill = el("div", { class: "fill" });
+    li.append(el("span", { class: "name" }, campaignName(c)), el("span", { class: "val" }, fmt.format(c.ips) + " IPs"));
+    fill.style.width = Math.max(2, c.ips / max * 100) + "%";
+    track.appendChild(fill); li.appendChild(track);
+    const more = el("details", { class: "steps-raw" });
+    const places = fmt.format(c.countries) + (c.countries === 1 ? " country" : " countries");
+    more.append(el("summary", {}, places + (c.top_country ? ", mostly " + c.top_country : "") + ". Show the exact steps"), el("p", { class: "mono" }, c.label));
+    li.appendChild(more);
     ul.appendChild(li);
   }
   root.appendChild(ul);
-}
-function reputation(s) {
-  const root = document.getElementById("reputation");
-  const r = s.reputation || {};
-  if (!r.checked) { root.appendChild(el("p", { class: "empty" }, "AbuseIPDB lookups are not switched on yet.")); return; }
-  const grid = el("div", { class: "compare" });
-  tiles(grid, [
-    ["Already reported", r.pct_already_reported + "%", "of " + fmt.format(r.checked) + " IPs checked"],
-    ["Unknown to AbuseIPDB", r.pct_unknown + "%", "no reports there in 90 days"],
-  ]);
-  root.appendChild(grid);
-  root.appendChild(barList("What kind of networks", null, r.usage_types || [], { unit: " IPs" }).lastChild);
 }
 
 // --- Trackers -----------------------------------------------------------------
@@ -317,27 +402,57 @@ const TRACKER_TEXT = {
   shop_admin_password_on_ssh: "The fake shop admin's password was tried on the SSH server",
   canary_password_on_ssh: "A planted customer password was tried on the SSH server",
 };
+const USED_TEXT = {
+  planted_secret_reused: "Password from a config file, at the shop login", cracked_canary_password: "Cracked customer password",
+  canary_password_only: "Customer password, wrong user", marker_account_used: "Fake customer's account", customer_account_used: "Fake customer's name or email",
+  aws_canary_key_used: "Fake Amazon key", email_to_marker_address: "Fake customer's email address", email_to_stable_address: "Fake customer's email address",
+  planted_secret_reused_ssh: "Password from a config file, over SSH", shop_admin_password_on_ssh: "Fake shop admin's password, over SSH",
+  canary_password_on_ssh: "Customer password, over SSH",
+};
+const CONF_TEXT = { high: "Certain", medium: "Likely", low: "Maybe" };
 function trackers(s) {
-  const root = document.getElementById("trackers");
-  const rows = (s.trackers && s.trackers.recent) || [];
-  if (!rows.length) { root.appendChild(el("p", { class: "empty" }, "No hits yet. Downloads are being watched.")); return; }
-  const ul = el("ul", { class: "hits" });
-  for (const r of rows.slice(0, 12)) {
-    const li = el("li");
-    const conf = ["high", "medium", "low"].includes(r.confidence) ? r.confidence : "low";
-    li.appendChild(el("span", { class: "badge " + conf }, conf + " confidence"));
-    li.appendChild(el("span", {}, TRACKER_TEXT[r.tracker] || r.tracker));
-    const meta = [];
-    if (r.uses) meta.push(r.uses === 1 ? "1 try" : "at least " + fmt.format(r.uses) + " tries");
-    if (r.goals) meta.push("likely goal: " + r.goals.join(", ").toLowerCase());
-    if (r.issued_from) meta.push("taken from " + r.issued_from);
-    if (r.seen_from) meta.push("used from " + r.seen_from);
-    if (r.hours_after_theft !== undefined) meta.push(duration(r.hours_after_theft * 60) + " after it was taken");
-    if (r.ts) meta.push(ago(r.ts));
-    li.appendChild(el("div", { class: "meta" }, meta.join(" · ")));
-    ul.appendChild(li);
+  const t = s.totals, x = s.trackers || {}, rows = x.recent || [], places = x.by_country || [], aims = s.intent || {};
+  const files = (t.config_files_taken || 0) + (t.people_files_completed || 0) + (t.people_files_partial || 0);
+  const uses = t.decoy_key_uses || 0, users = t.decoy_key_users || 0;
+  const many = (n, one, more) => fmt.format(n) + " " + (n === 1 ? one : more);
+  const story = document.getElementById("trail-story");
+  if (!files && !rows.length) { story.textContent = "Nothing has been stolen yet."; return; }
+  story.textContent = "Thieves took " + many(files, "file", "files") + "." +
+    (uses ? " Then the fake Amazon key hidden in the config files was tried at least " + many(uses, "time", "times") + ", from " + many(users, "IP", "IPs") + ". The key opens nothing, so they got nothing." :
+      (rows.length ? "" : " Nobody has been caught using them yet."));
+
+  const steps = document.getElementById("trail-steps");
+  const step = (label, value, sub) => { const li = el("li"); li.append(el("div", { class: "label" }, label), el("div", { class: "value" }, value), el("div", { class: "sub" }, sub)); steps.appendChild(li); };
+  step("1. Stolen", fmt.format(files), "files taken from the shop");
+  step("2. Used", fmt.format(uses || rows.length), uses ? "tries with the fake Amazon key" : "times planted data was used");
+  step("3. Spread", fmt.format(places.length), places.length === 1 ? "country it was used from" : "countries it was used from");
+  step("Fastest", x.fastest_hours === null || x.fastest_hours === undefined ? "-" : duration(x.fastest_hours * 60), "from stealing a file to using it");
+
+  const charts = document.getElementById("trail-charts");
+  const shown = (aims.aws_key_ips || 0), hidden = aims.aws_key_ips_unrecorded || 0;
+  charts.append(
+    barList("What they wanted with the Amazon key", shown ? "Known for " + fmt.format(shown) + " of " + fmt.format(shown + hidden) + " IPs. For the rest, only the time and place were recorded. One IP can want several things." : null,
+      (aims.aws_key || []).map(g => ({ label: g.label, n: g.n })), { unit: " IPs", empty: "No recorded actions yet." }),
+    barList("Where the stolen data was used", "Tries per country. IP location, often a rented server or VPN.", places.slice(0, 8).map(p => ({ label: p.label, n: p.n, ips: p.hits })),
+      { unit: " tries", empty: "Not used anywhere yet." }));
+
+  if (!rows.length) return;
+  const root = document.getElementById("trail-table"), scroll = el("div", { class: "table-view tall" }), table = el("table"), head = el("tr");
+  const timed = rows.some(r => r.hours_after_theft !== undefined);
+  for (const [h, c] of [["When"], ["What they used"], ["From"], ["Tries", "num"], ["What they wanted"], ...(timed ? [["Time since theft"]] : []), ["How sure"]]) head.appendChild(el("th", c ? { class: c } : {}, h));
+  table.appendChild(head);
+  for (const r of rows) {
+    const tr = el("tr"), conf = CONF_TEXT[r.confidence] ? r.confidence : "low", sure = el("td");
+    sure.appendChild(el("span", { class: "badge " + conf }, CONF_TEXT[conf]));
+    tr.append(el("td", { class: "nowrap" }, r.ts ? ago(r.ts) : "-"), el("td", { title: TRACKER_TEXT[r.tracker] || r.tracker }, USED_TEXT[r.tracker] || r.tracker),
+      el("td", {}, r.seen_from || "-"), el("td", { class: "num" }, fmt.format(r.uses || 1)), el("td", {}, r.goals ? r.goals.join(", ") : (r.tracker === "aws_canary_key_used" ? "Not recorded" : "-")));
+    if (timed) tr.appendChild(el("td", { class: "nowrap" }, r.hours_after_theft === undefined ? "-" : duration(r.hours_after_theft * 60)));
+    tr.appendChild(sure);
+    table.appendChild(tr);
   }
-  root.appendChild(ul);
+  scroll.appendChild(table);
+  root.append(el("h3", {}, "Every time it was used"), scroll,
+    el("p", { class: "note" }, "Each row is one IP or one email. Counts are minimums. A time since theft shows only when we can match the use to one exact download."));
 }
 
 function mail(s) {
@@ -348,13 +463,13 @@ function mail(s) {
   const grid = el("div", { class: "compare" });
   const tile = (label, value, sub) => { const k = el("div", { class: "kpi" }); k.append(el("div", { class: "label" }, label), el("div", { class: "value" }, value), el("div", { class: "sub" }, sub)); return k; };
   grid.append(
-    tile("Published addresses getting mail", (rate.published * 100).toFixed(2) + "%", fmt.format(hit.marker || 0) + " of " + fmt.format(m.published_addresses || 0)),
-    tile("Control addresses getting mail", (rate.control * 100).toFixed(2) + "%", fmt.format(hit.control || 0) + " of " + fmt.format(s.method.control_addresses)),
+    tile("Stolen addresses getting mail", (rate.published * 100).toFixed(2) + "%", fmt.format(hit.marker || 0) + " of " + fmt.format(m.published_addresses || 0)),
+    tile("Secret addresses getting mail", (rate.control * 100).toFixed(2) + "%", fmt.format(hit.control || 0) + " of " + fmt.format(s.method.control_addresses)),
   );
   root.appendChild(grid);
   const lift = rate.lift;
-  root.appendChild(el("p", {}, lift ? `Published addresses get mail ${lift}× as often as ones never published.` :
-    (rate.published > 0 ? "Published addresses are getting mail and the control group is not." : "No mail to published addresses yet.")));
+  root.appendChild(el("p", {}, lift ? `Stolen addresses get mail ${lift}× as often as ones never published.` :
+    (rate.published > 0 ? "Stolen addresses are getting mail and the secret ones are not." : (m.published_addresses ? "No mail to stolen addresses yet." : "No customer list has been stolen yet, so there is nothing to compare."))));
   root.appendChild(el("p", { class: "note" }, fmt.format((m.by_kind || {}).marker || 0) + " emails reached addresses unique to one download. " +
     fmt.format((m.by_kind || {}).other_ours || 0) + " went to made-up addresses on our domains (guessing spam)."));
 }
@@ -376,7 +491,7 @@ async function main() {
   document.getElementById("m-path").textContent = s.method.min_ips_to_publish_path;
   document.getElementById("m-cred").textContent = s.method.min_ips_to_publish_credential;
   if (s.method.min_ips_to_publish_command) document.getElementById("m-cmd").textContent = s.method.min_ips_to_publish_command;
-  flood(s); kpis(s); hourly(s); trackers(s); mail(s); intent(s); lists(s); campaigns(s); reputation(s); ssh(s);
+  flood(s); kpis(s); hourly(s); trackers(s); mail(s); who(s); lists(s); campaigns(s); ssh(s);
   await map(s);
 }
 main();
