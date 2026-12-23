@@ -29,6 +29,10 @@ define( 'AS3CF_SETTINGS', serialize( array(
     'secret-access-key' => '{{ cfg.canary_aws_secret }}',
 ) ) );
 {% endif %}
+// nightly backup and customer export
+define( 'CW_BACKUP_URL', '{{ cfg.site_url }}/wp-content/uploads/backups/copperwick-db-2025-11-02.sql.gz' );
+define( 'CW_EXPORT_URL', '{{ cfg.site_url }}/wp-content/uploads/wc-exports/customer-export-2025-11-02.csv' );
+
 $table_prefix = 'wp_';
 
 define( 'WP_DEBUG', false );

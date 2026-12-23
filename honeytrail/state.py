@@ -98,11 +98,11 @@ class State:
         with self._conn() as c:
             return c.execute("SELECT value, name, dump_id FROM secrets").fetchall()
 
-    def people_released(self):
-        """How many fake addresses have been handed out, across all downloads."""
+    def people_released(self, ignore=lambda ip: ip in ("127.0.0.1", "::1")):
+        """How many fake addresses have been handed out, leaving out our own tests."""
         with self._conn() as c:
-            return c.execute("SELECT COUNT(*) FROM flood f JOIN dumps d ON d.rowid=f.dump "
-                             "WHERE d.ip NOT IN ('127.0.0.1','::1')").fetchone()[0]   # not our own tests
+            rows = c.execute("SELECT d.ip, COUNT(*) FROM flood f JOIN dumps d ON d.rowid=f.dump GROUP BY d.ip").fetchall()
+        return sum(n for ip, n in rows if not ignore(ip))
 
     def all_dumps(self):
         with self._conn() as c:

@@ -40,16 +40,20 @@ BACKUP_GZ = "/wp-content/uploads/backups/copperwick-db-2025-11-02.sql.gz"
 SQL_PATHS = {"/backup.sql", "/db.sql", "/database.sql", "/dump.sql", "/wp-content/backup.sql",
              "/wp-content/uploads/backup.sql", "/copperwick.sql", "/wordpress.sql", "/copperwickcandles.sql",
              "/wp-snapshots/database.sql", "/wp-content/database.sql", "/wp-content/mysql.sql", "/mysql.sql",
-             "/backup/backup.sql", "/backups/backup.sql"}
+             "/backup/backup.sql", "/backups/backup.sql", "/sql/database.sql", "/db/backup.sql", "/dump/dump.sql",
+             "/old/backup.sql", "/users.sql", "/data.sql", "/site.sql", "/wp.sql"}
 # The same database, packed the way people (and backup plugins) leave it lying around.
 PACKED_SQL_PATHS = {
     BACKUP_GZ: "gz", "/backup.sql.gz": "gz", "/database.sql.gz": "gz", "/dump.sql.gz": "gz", "/db.sql.gz": "gz",
     "/backup.zip": "zip", "/dump.zip": "zip", "/database.zip": "zip", "/db.zip": "zip", "/site.zip": "zip",
-    "/copperwickcandles.zip": "zip", "/wp-content/backup.zip": "zip",
+    "/copperwickcandles.zip": "zip", "/wp-content/backup.zip": "zip", "/www.zip": "zip", "/public_html.zip": "zip",
     "/backup.tar.gz": "tgz", "/site.tar.gz": "tgz",
 }
 CSV_PATHS = {
-    "/customers.csv": "csv", "/export.csv": "csv", "/users.csv": "csv",
+    "/customers.csv": "csv", "/export.csv": "csv", "/users.csv": "csv", "/customer.csv": "csv",
+    "/contacts.csv": "csv", "/clients.csv": "csv", "/members.csv": "csv", "/data.csv": "csv",
+    "/exports/customers.csv": "csv", "/export/customers.csv": "csv", "/data/customers.csv": "csv",
+    "/files/customers.csv": "csv", "/wp-content/uploads/customers.csv": "csv", "/emails.csv": "newsletter",
     "/wp-content/uploads/wc-exports/customer-export-2025-11-02.csv": "csv",
     "/subscribers.csv": "newsletter", "/newsletter.csv": "newsletter",
     "/wp-content/uploads/wc-exports/newsletter-audience-2025-10-28.csv": "newsletter",
@@ -61,8 +65,43 @@ SECRET_PATHS = {"/.env", "/.env.bak", "/.env.old", "/.env.production", "/.env.lo
                 "/wp-config.php.bak",
                 "/wp-config.php.old", "/wp-config.php.save", "/wp-config.php~", "/wp-config.php.orig",
                 "/wp-config.bak", "/wp-config.old", "/wp-config.txt", "/wp-config.php.txt"}
+BACKUP_DATE = "2025-11-02 03:14"
+SQL_SIZE = "4.2M"
+# Open folders. Every customer file listed here is really served (tested).
+FOLDERS = {
+    "/wp-content/uploads/": [("2024/", "2024-12-30 09:12", "-"), ("2025/", "2025-11-01 18:40", "-"),
+                             ("backups/", BACKUP_DATE, "-"), ("wc-exports/", "2025-11-02 08:02", "-"),
+                             ("customers.csv", "2025-11-02 08:02", "1.4M")],
+    "/wp-content/uploads/backups/": [("copperwick-db-2025-11-02.sql.gz", BACKUP_DATE, "1.3M")],
+    "/wp-content/uploads/wc-exports/": [("customer-export-2025-11-02.csv", "2025-11-02 08:02", "1.4M"),
+                                        ("newsletter-audience-2025-10-28.csv", "2025-10-28 16:20", "805K"),
+                                        ("orders-2025.csv", "2025-11-02 08:02", "1.8M")],
+    "/wp-snapshots/": [("database.sql", BACKUP_DATE, SQL_SIZE)],
+    "/backup/": [("backup.sql", BACKUP_DATE, SQL_SIZE)],
+    "/backups/": [("backup.sql", BACKUP_DATE, SQL_SIZE)],
+    "/old/": [("backup.sql", BACKUP_DATE, SQL_SIZE)],
+    "/sql/": [("database.sql", BACKUP_DATE, SQL_SIZE)],
+    "/db/": [("backup.sql", BACKUP_DATE, SQL_SIZE)],
+    "/dump/": [("dump.sql", BACKUP_DATE, SQL_SIZE)],
+    "/data/": [("customers.csv", "2025-11-02 08:02", "1.4M")],
+    "/export/": [("customers.csv", "2025-11-02 08:02", "1.4M")],
+    "/exports/": [("customers.csv", "2025-11-02 08:02", "1.4M")],
+    "/files/": [("customers.csv", "2025-11-02 08:02", "1.4M")],
+}
+DEBUG_LOGS = {"/wp-content/debug.log", "/debug.log", "/error_log"}
 PACKED_MIME = {"gz": "application/gzip", "tgz": "application/gzip", "zip": "application/zip"}
 MAX_UPLOAD_READ = 2 * 1024 * 1024
+
+
+def people_span(data, kind):
+    """The byte range in which every person in a file appears once, as "start-end".
+
+    Lets the stats work out how many people a cut-off download still held. In a
+    SQL dump that is the wp_users table; the later tables repeat the same people.
+    """
+    if kind != "sql":
+        return f"0-{len(data)}"
+    return f"{data.index(b'INSERT INTO `wp_users`')}-{data.index(b'DROP TABLE IF EXISTS `wp_usermeta`')}"
 
 
 def pack(data, how):
@@ -197,6 +236,7 @@ def create_app(cfg=None):
         dump_id, rows = issue(kind)
         args = (store, dump_id, cfg, rows) if kind == "sql" else (store, dump_id, rows)
         data = "".join(PEOPLE_KINDS[kind](*args)).encode()
+        span = "" if packed else people_span(data, kind)   # half a zip can't be counted
         if packed:
             data = pack(data, packed)
         state.add_usage(request.remote_addr, len(data))
@@ -204,15 +244,20 @@ def create_app(cfg=None):
         # nginx logs these next to "did the whole file arrive", then hides them.
         resp.headers["X-Ht-People"] = str(cfg.flood_per_dump)
         resp.headers["X-Ht-Dump"] = dump_id
+        resp.headers["X-Ht-Span"] = span
         if filename:
             resp.headers["Content-Disposition"] = f"attachment; filename={filename}"
         return resp
 
     @app.get("/robots.txt")
     def robots():
-        # Real robots.txt files leak folders like these all the time.
+        # Real robots.txt files leak folders like these all the time. It also keeps
+        # honest search engines out, so they aren't counted as thieves.
         return Response("User-agent: *\nDisallow: /wp-admin/\nAllow: /wp-admin/admin-ajax.php\n"
-                        "Disallow: /wp-content/uploads/backups/\nDisallow: /wp-content/uploads/wc-exports/\n",
+                        "Disallow: /wp-content/uploads/\nDisallow: /wp-content/uploads/backups/\n"
+                        "Disallow: /wp-content/uploads/wc-exports/\nDisallow: /wp-content/debug.log\n"
+                        + "".join(f"Disallow: {f}\n" for f in FOLDERS if f.count("/") == 2)
+                        + "Disallow: /*.sql\nDisallow: /*.csv\nDisallow: /*.zip\nDisallow: /*.gz\n",
                         mimetype="text/plain")
 
     # ------------------------------------------------------------ middleware
@@ -544,19 +589,12 @@ def create_app(cfg=None):
             return people_file("sql", PACKED_MIME[how], packed=how)
         if path in CSV_PATHS:
             return people_file(CSV_PATHS[path], "text/csv")
-        listings = {
-            "/wp-content/uploads/": [("2024/", "2024-12-30 09:12", "-"), ("2025/", "2025-11-01 18:40", "-"),
-                                     ("backups/", "2025-11-02 03:14", "-"), ("wc-exports/", "2025-11-02 08:02", "-")],
-            "/wp-snapshots/": [("database.sql", "2025-11-02 03:14", "11M")],
-            "/backup/": [("backup.sql", "2025-11-02 03:14", "11M")],
-            "/backups/": [("backup.sql", "2025-11-02 03:14", "11M")],
-            "/wp-content/uploads/backups/": [("copperwick-db-2025-11-02.sql.gz", "2025-11-02 03:14", "3.1M")],
-            "/wp-content/uploads/wc-exports/": [("customer-export-2025-11-02.csv", "2025-11-02 08:02", "3.1M"),
-                                                ("newsletter-audience-2025-10-28.csv", "2025-10-28 16:20", "1.7M"),
-                                                ("orders-2025.csv", "2025-11-02 08:02", "4.1M")],
-        }
-        if path in listings:
-            return render_template("index_of.html", path=path, entries=listings[path])
+        if path in DEBUG_LOGS:
+            return Response(render_template("debug-log.txt", cfg=cfg), mimetype="text/plain")
+        if path in FOLDERS:
+            return render_template("index_of.html", path=path, entries=FOLDERS[path])
+        if path + "/" in FOLDERS:
+            return redirect(path + "/", 301)
         abort(404)
 
     # ------------------------------------------------------------ fake admin

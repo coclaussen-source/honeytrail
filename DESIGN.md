@@ -30,12 +30,13 @@ There is no PHP and no database. The site is a small Flask app that answers like
 
 ## The fake data
 
-The data matches what a WooCommerce store holds: `wp_users` with password hashes, billing address and phone in `wp_usermeta`, and `wp_wc_customer_lookup`. Each download holds 25,000 people invented for that download, plus the 100 canary accounts below.
+The data matches what a WooCommerce store holds: `wp_users` with password hashes, billing address and phone in `wp_usermeta`, and `wp_wc_customer_lookup`. Each download holds 10,000 people invented for that download, plus the 100 canary accounts below.
 
 **Flood mode.** Fake data is only a nuisance to thieves if there's a lot of it and it can't be recognized as one list. So the list is never the same twice. A download is generated from the master secret and a random download ID: same ID, same people; new ID, all new people. The server keeps only a short hash of each address, enough to say which download it came from.
 
-* **What it costs:** a full SQL dump is about 10.5 MB. Customer files stop for the day at 3 GB (about 285 dumps), which keeps a month inside AWS's free 100 GB of outbound transfer. One IP can take 20 files a day, so one bot can't use up the cap.
-* **What is counted:** "fake people released" adds up downloads that nginx logged as fully delivered, once each. Unfinished ones are shown as started, not released.
+* **What it costs:** a full SQL dump is about 4.2 MB and goes out at full speed, so bots finish it in seconds. Customer files stop for the day at 3 GB (about 700 dumps, or 7 million people), which keeps a month inside AWS's free 100 GB of outbound transfer. One IP can take 20 files a day, so one bot can't use up the cap.
+* **What is counted:** "fake people released" adds up what nginx logged as sent, once per download. If a download was cut off, only the people in the part that was sent count, minus 256 KB that may still have been in the server's own send buffer. A cut-off zip or gz counts as zero. "Sent" is as far as a server can see: it can't prove the thief kept the file.
+* **Why 10,000:** the first version held 25,000 people, sent slowly. In its first day nobody even started one, because nothing pointed at the files. Now `robots.txt`, `debug.log`, the page source, open folders and the stolen config files all link to them. `robots.txt` also tells honest crawlers to stay out, so they shouldn't be counted as thieves.
 * **What it does not claim:** real leaks hold billions of records, so this won't measurably dilute the market. The question is whether thieves use the fakes at all.
 
 **Safety rules (each one is tested in `tests/`):**
@@ -46,14 +47,14 @@ The data matches what a WooCommerce store holds: `wp_users` with password hashes
 * City, state and ZIP are real; street number and street name are random.
 * Every value comes from the master secret through HMAC, so the public code can't predict the data, and the same secret always rebuilds it.
 
-**Known giveaways (accepted):** every customer uses one of our own email domains, and the phone block is the fiction range. Flood addresses always contain numbers, because each has to be unique across every download. The names on the fake admin's Users page don't match the export. A person who looks closely could tell. Automated tools that harvest and resell dumps don't check. We chose safety over realism here on purpose.
+**Known giveaways (accepted):** the shop answers to many guessable backup names, more than a real one would. Every customer uses one of our own email domains, and the phone block is the fiction range. Flood addresses always contain numbers, because each has to be unique across every download. The names on the fake admin's Users page don't match the export. A person who looks closely could tell. Automated tools that harvest and resell dumps don't check. We chose safety over realism here on purpose.
 
 ## Trackers
 
 | Tracker | Where it is planted | What a hit proves | Attribution |
 |---|---|---|---|
 | Planted secrets | DB/SMTP/recovery passwords in `.env` and `wp-config` backups, **unique per download** | someone took a stolen config file and tried what was in it | exact download (IP, time, path) |
-| Flood customers | all 25,000 new people in a download exist **only in that download** | the dump was used (email received, or account tried at login) | exact download |
+| Flood customers | all 10,000 new people in a download exist **only in that download** | the dump was used (email received, or account tried at login) | exact download |
 | Canary passwords | 100 customers have old-style `$P$` hashes of weak passwords like `pumpkin1987` | someone **cracked** the hashes and used the result | the dataset, not one download |
 | Listed accounts | customers shown on the fake admin's Users page | someone browsed the admin and tried them | the dataset |
 | AWS key | one Canarytokens AWS key in `.env` / `wp-config` | the key was tried against AWS | an exact download when the same IP stole and used it; otherwise the file type |
@@ -83,7 +84,7 @@ Defense in depth, from outside in:
 4. **nftables:** a second, independent block on any outbound connection by the app, nginx and Cowrie users. So when a bot runs `wget http://…/miner` in the fake shell, the download fails: we record the URL but never fetch malware and never let the box be used.
 4a. **Cowrie (fake SSH):** its own sandboxed systemd unit, port forwarding off, a 10 MB upload cap, uploads deleted after 7 days. Cowrie's own logs are off (they hold plain-text passwords) and its console output goes to `/dev/null`; a custom output plugin writes hashed events instead. It holds only a key derived for password hashing, not the master secret.
 5. **Least-privilege role:** the server can write only its own log groups, the archive bucket and `stats/`, read only `mail-events/` and its own SSM parameters.
-6. **Separate AWS account,** $20 budget alarm, nginx rate limits, and slowed `.sql` downloads to cap data-transfer cost.
+6. **Separate AWS account,** $20 budget alarm, nginx rate limits, and a daily 3 GB limit on customer files to cap data-transfer cost.
 
 ## Data pipeline
 

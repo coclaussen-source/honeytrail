@@ -55,8 +55,9 @@ function flood(s) {
   const t = s.totals, m = s.method;
   document.getElementById("flood-n").textContent = fmt.format(t.fake_people_released || 0);
   document.getElementById("flood-sub").textContent =
-    fmt.format(t.people_files_completed || 0) + " finished downloads (" + fmt.format(t.people_files_started || 0) + " started). " +
-    "Every download holds " + fmt.format(m.people_per_download || 0) + " people who exist nowhere else.";
+    fmt.format(t.people_files_completed || 0) + " full downloads and " + fmt.format(t.people_files_partial || 0) +
+    " partial (" + fmt.format(t.people_files_started || 0) + " started). " +
+    "A full one holds " + fmt.format(m.people_per_download || 0) + " people who exist nowhere else. A partial one counts only the people who were sent.";
   document.getElementById("config-n").textContent = fmt.format(t.config_files_taken || 0);
   const uses = t.decoy_key_uses || 0, users = t.decoy_key_users || 0;
   document.getElementById("config-sub").textContent = "Each has its own planted passwords and a decoy AWS key, but no customers." +

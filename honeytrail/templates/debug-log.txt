@@ -1,0 +1,6 @@
+[02-Nov-2025 03:14:02 UTC] copperwick-backup: starting nightly database backup
+[02-Nov-2025 03:14:07 UTC] copperwick-backup: saved {{ cfg.site_url }}/wp-content/uploads/backups/copperwick-db-2025-11-02.sql.gz (10102 users)
+[02-Nov-2025 03:14:07 UTC] PHP Warning:  copperwick-backup: .htaccess not writable, backup folder is not protected in /var/www/html/wp-content/plugins/copperwick-backup/run.php on line 88
+[02-Nov-2025 08:02:11 UTC] WooCommerce export finished: {{ cfg.site_url }}/wp-content/uploads/wc-exports/customer-export-2025-11-02.csv (10100 rows)
+[02-Nov-2025 08:02:16 UTC] WooCommerce export finished: {{ cfg.site_url }}/wp-content/uploads/wc-exports/orders-2025.csv (10100 rows)
+[02-Nov-2025 08:02:16 UTC] PHP Deprecated:  Creation of dynamic property WC_Export::$path is deprecated in /var/www/html/wp-content/plugins/copperwick-backup/export.php on line 41

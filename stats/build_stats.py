@@ -330,25 +330,49 @@ def top(counter, ips_by_key, min_ips, n=10, label_fn=safe):
 PEOPLE_KINDS = ("sql", "csv", "newsletter", "orders")
 
 
+# nginx counts bytes handed to the network, and up to this much can still be in
+# the server's send buffer when a visitor hangs up (sndbuf in deploy/nginx.conf).
+SEND_BUFFER = 256 * 1024
+
+
+def people_in(e):
+    """Fake people one logged download delivered, whole or cut off."""
+    people = int(e.get("people") or 0)
+    if e.get("done") == "OK":
+        return people
+    start, _, end = (e.get("span") or "").partition("-")
+    if not end:
+        return 0   # an unfinished zip: can't tell what was readable
+    start, end = int(start), int(end)
+    got = int(e.get("bytes") or 0) - SEND_BUFFER
+    return int(people * min(max((got - start) / max(end - start, 1), 0), 1))
+
+
 def released(patterns, launch, mine):
     """Fake people who really left the server, from the nginx log.
 
-    The app knows which file it handed over; only nginx knows whether the last
-    byte arrived. A download counts once, and only if it finished.
+    The app knows which file it handed over; only nginx knows how much of it was
+    sent. Each download counts once, by its best attempt. A cut-off one counts
+    only the people in the part that was sent.
     """
-    dumps, last = {}, None
+    dumps, finished, last = {}, set(), None
     for e in read_events(patterns):
-        if not e.get("dump") or e.get("done") != "OK" or e.get("status") != 200:
+        if not e.get("dump") or e.get("status") != 200:
             continue
         ts = parse_ts(e["ts"]) if e.get("ts") else None
         if (launch and ts and ts < launch) or is_ignored(e.get("ip") or "", mine):
             continue
         try:
-            dumps[e["dump"]] = int(e.get("people") or 0)
+            n = people_in(e)
         except ValueError:
             continue
+        if not n:
+            continue
+        dumps[e["dump"]] = max(n, dumps.get(e["dump"], 0))
+        if e.get("done") == "OK":
+            finished.add(e["dump"])
         last = max(last, ts) if last and ts else ts or last
-    return {"people": sum(dumps.values()), "files": len(dumps),
+    return {"people": sum(dumps.values()), "files": len(finished), "partial": len(dumps) - len(finished),
             "last_at": last.isoformat(timespec="seconds").replace("+00:00", "Z") if last else None}
 
 
@@ -561,6 +585,7 @@ def build(args, cfg):
             "requests": requests, "unique_ips": len(ips), "countries": len([c for c in countries if c != "??"]),
             "login_attempts": logins, "fake_logins_succeeded": login_ok, "downloads": sum(loot_new.values()),
             "fake_people_released": flood["people"], "people_files_completed": flood["files"],
+            "people_files_partial": flood["partial"],
             "people_files_started": loot_new["people"], "config_files_taken": loot_new["config"], "upload_attempts": uploads, "pingback_attempts": pingbacks,
             "tracker_hits": len(tracker_rows), "decoy_key_uses": sum(n for _, n in key_uses.values()),
             "decoy_key_users": len(key_uses),
@@ -610,7 +635,8 @@ def build_mail(args, cfg, dumps_state, geo):
         return out
     store = Store(cfg)
     state = State(args.state) if args.state and os.path.exists(args.state) else None
-    published = state.people_released() if state else 0
+    mine = ignored_networks(os.environ.get("HT_IGNORE_IPS"))
+    published = state.people_released(lambda ip: is_ignored(ip, mine)) if state else 0
     hit_addresses = defaultdict(set)
     for name in sorted(os.listdir(args.mail_dir)):
         try:
@@ -653,7 +679,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--events", nargs="+", default=["var/events.jsonl"],
                     help="event files or globs; include the SSH log (ssh.jsonl*) too")
-    ap.add_argument("--access-log", nargs="*", default=[], help="nginx JSON logs, to count finished downloads")
+    ap.add_argument("--access-log", nargs="*", default=[], help="nginx JSON logs, to count downloads that really left")
     ap.add_argument("--state", default="var/state.sqlite3")
     ap.add_argument("--mail-dir", default="var/mail-events")
     ap.add_argument("--mail-s3", default=None)

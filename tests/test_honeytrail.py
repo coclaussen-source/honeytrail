@@ -18,7 +18,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from honeytrail import attack  # noqa: E402
-from honeytrail.app import PACKED_SQL_PATHS, SQL_PATHS, create_app  # noqa: E402
+from honeytrail.app import CSV_PATHS, FOLDERS, PACKED_SQL_PATHS, SQL_PATHS, create_app  # noqa: E402
 from honeytrail.config import Config  # noqa: E402
 from honeytrail.datagen import Store, phpass_hash, planted_secrets  # noqa: E402
 from honeytrail.eventlog import password_fields  # noqa: E402
@@ -134,13 +134,25 @@ def test_packed_dumps_and_guessable_names_flood_too(env):
         else:
             body = r.data
         assert body.startswith(b"-- MySQL dump") and len(body) > 10000, path
-    # nginx slows big files down by extension, so every name must be covered.
+    # nginx treats customer files by extension, so every name must be covered.
     conf = open(os.path.join(ROOT, "deploy", "nginx.conf")).read()
     slow = re.search(r"location ~\* (\S+) \{", conf).group(1)
-    assert all(re.search(slow, p) for p in [*PACKED_SQL_PATHS, *SQL_PATHS])
-    for folder in ("/wp-snapshots/", "/backup/", "/backups/"):
-        name = re.findall(r'<a href="([^".]+\.sql)"', client.get(folder).data.decode())[0]
-        assert folder + name in SQL_PATHS
+    assert all(re.search(slow, p) for p in [*PACKED_SQL_PATHS, *SQL_PATHS, *CSV_PATHS])
+
+
+def test_every_link_we_plant_leads_to_a_customer_file(env):
+    client, ext, cfg, events = env
+    real = {*SQL_PATHS, *PACKED_SQL_PATHS, *CSV_PATHS}
+    for folder in FOLDERS:
+        assert client.get(folder.rstrip("/")).status_code == 301
+        names = re.findall(r'<a href="([^"]+)"', client.get(folder).data.decode())
+        assert all(folder + n in real for n in names if "." in n.strip("./")), folder
+    for page in ("/", "/.env", "/wp-config.php.bak", "/wp-content/debug.log"):
+        links = re.findall(r"/wp-content/uploads/[\w./-]+\.(?:csv|sql\.gz)", client.get(page).data.decode())
+        assert links and set(links) <= real, page
+    robots = client.get("/robots.txt").data.decode()
+    assert all(any(f.startswith(d) for d in re.findall(r"Disallow: (\S+)", robots)) for f in FOLDERS), \
+        "honest crawlers are told to stay out, so they are not counted as thieves"
 
 
 def test_one_scanner_trying_many_names_is_one_download(env):
@@ -162,7 +174,7 @@ def test_transfer_caps_and_head_requests(env):
     assert client.get("/.env", environ_base={"REMOTE_ADDR": "203.0.113.2"}).status_code == 200
 
 
-def test_released_counts_only_finished_downloads_once(tmp_path):
+def test_released_counts_each_download_once(tmp_path):
     from stats.build_stats import released
     base = {"ts": "2026-12-23T00:00:00+00:00", "ip": "203.0.113.5", "status": 200, "people": "25000"}
     rows = [{**base, "dump": "a", "done": "OK"}, {**base, "dump": "a", "done": "OK"}, {**base, "dump": "b", "done": ""},
@@ -170,7 +182,29 @@ def test_released_counts_only_finished_downloads_once(tmp_path):
     p = tmp_path / "access.jsonl"
     p.write_text("\n".join(json.dumps(r) for r in rows))
     out = released([str(p)], None, [])
-    assert out["people"] == 25000 and out["files"] == 1
+    assert out["people"] == 25000 and out["files"] == 1 and out["partial"] == 0
+
+
+def test_partial_downloads_count_only_people_actually_sent(env, tmp_path):
+    from stats.build_stats import SEND_BUFFER, people_in, released
+    client, ext, cfg, _ = env
+    for path in ("/customers.csv", "/backup.sql"):
+        r = client.get(path, environ_base={"REMOTE_ADDR": "203.0.113.7"})
+        start, end = map(int, r.headers["X-Ht-Span"].split("-"))
+        ours = set(ext["store"].by_email)
+        for cut in (0, start, (start + end) // 2, end, len(r.data)):
+            e = {"people": r.headers["X-Ht-People"], "span": r.headers["X-Ht-Span"], "bytes": cut + SEND_BUFFER, "done": ""}
+            really = len(set(re.findall(r"[\w.]+@" + re.escape(DOMAIN), r.data[:cut].decode())) - ours)
+            assert abs(people_in(e) - really) <= cfg.flood_per_dump * 0.03, (path, cut)
+        assert people_in({**e, "bytes": SEND_BUFFER}) == 0, "what may still be in our own buffer is not counted"
+    assert client.get("/dump.zip").headers["X-Ht-Span"] == "" and people_in({"people": "10", "span": "", "bytes": 9e9}) == 0
+    base = {"ts": "2026-12-23T00:00:00+00:00", "ip": "203.0.113.5", "status": 200, "people": "1000", "span": "0-1000000",
+            "dump": "a"}
+    rows = [{**base, "done": "", "bytes": 500000 + SEND_BUFFER}, {**base, "done": "", "bytes": 100000 + SEND_BUFFER}]
+    p = tmp_path / "a.jsonl"
+    p.write_text("\n".join(json.dumps(r) for r in rows))
+    out = released([str(p)], None, [])
+    assert (out["people"], out["files"], out["partial"]) == (500, 0, 1)
 
 
 def test_canary_hashes_are_real_wordpress_hashes(tmp_path):

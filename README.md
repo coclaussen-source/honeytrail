@@ -1,10 +1,10 @@
 # Honeytrail
 
-**A fake small-business WordPress shop on AWS that looks easy to hack. Every thief who takes the customer list leaves with 25,000 brand-new fake people. Honeytrail floods them with fakes, then follows the stolen data to see whether, where and how fast it gets used.**
+**A fake small-business WordPress shop on AWS that looks easy to hack. Every thief who takes the customer list leaves with up to 10,000 brand-new fake people. Honeytrail floods them with fakes, then follows the stolen data to see whether, where and how fast it gets used.**
 
 Most honeypots stop at "who attacked us." Honeytrail keeps watching after the data leaves:
 
-- **Flood mode.** No two thieves get the same list. Each download is 25,000 people invented for that download alone, so ten thieves leave with 250,000 different fakes. The dashboard counts only downloads that fully arrived.
+- **Flood mode.** No two thieves get the same list. Each download is 10,000 people invented for that download alone, so ten thieves leave with 100,000 different fakes. If a download is cut off, the dashboard counts only the people in the part that was sent.
 - **Every fake person is a tracker.** Because they exist in one download only, an email to any of them, or a login with their address, points back to the exact request that took it: IP, time and file. Config files carry their own unique planted passwords.
 - **There's a control group.** 2,000 trap email addresses are made the same way but never published. Spam to those measures background noise, so mail to published addresses only counts as a finding if it lands clearly more often.
 - **Cracking is detected.** 100 customers have old WordPress hashes of weak passwords. If one of those passwords is later used, someone cracked the stolen database.
@@ -38,8 +38,8 @@ flowchart LR
 | Bait | What happens |
 |---|---|
 | `wp-login.php`, `xmlrpc.php` (incl. `system.multicall`) | every attempt logged; two weak logins get into a fake admin area |
-| Fake admin, *Customers > Export CSV* | 25,000 new fake people per download |
-| `/customers.csv`, `/orders.csv`, `/newsletter.csv`, open `uploads/wc-exports/` folder (leaked by `robots.txt`) | more ways to take the same flood: customer, order and mailing lists |
+| Fake admin, *Customers > Export CSV* | 10,000 new fake people per download |
+| `/customers.csv`, `/orders.csv`, `/newsletter.csv`, open folders like `uploads/wc-exports/` and `/exports/`, with links planted in `robots.txt`, `debug.log`, the page source and the stolen config files | more ways to take the same flood: customer, order and mailing lists |
 | `/.env`, `wp-config.php.bak` and similar | config files with planted passwords unique to that download, plus an optional Canarytokens AWS key |
 | `/backup.sql`, `/wp-snapshots/database.sql`, `/dump.zip`, `/site.tar.gz` and similar, open `uploads/backups/` folder | a mysqldump of `wp_users`, `wp_usermeta` and `wp_wc_customer_lookup` |
 | Plugin upload, theme editor | uploads hashed (SHA-256) and thrown away; "installation failed" |
