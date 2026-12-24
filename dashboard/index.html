@@ -21,8 +21,9 @@
 <meta property="og:image:height" content="627">
 <meta property="og:image:alt" content="Honeytrail. Give data thieves so many fake people that they can't trust what they steal.">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="stylesheet" href="style.css">
-<script src="theme.js"></script>
+<!-- Raise v when style.css or app.js changes, so no browser mixes old and new files. -->
+<meta name="color-scheme" content="dark">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <div class="viz-root">
@@ -40,10 +41,7 @@
         <a class="btn" href="https://github.com/coclaussen-source/honeytrail">See the code on GitHub</a>
         <a class="btn" href="https://www.linkedin.com/in/casey-claussen-561864188">Connect on LinkedIn</a></p>
     </div>
-    <div class="top-side">
-      <p class="updated" id="updated">Loading…</p>
-      <button type="button" class="btn" id="theme-toggle">Light mode</button>
-    </div>
+    <p class="updated" id="updated">Loading…</p>
   </header>
   <p class="banner" id="demo-banner" hidden>Demo data: these numbers are simulated to preview the layout. They are not real results.</p>
   <p class="banner" id="error-banner" hidden>Could not load the latest numbers.</p>
@@ -117,6 +115,6 @@
   </footer>
   <div class="tooltip" id="tooltip" role="status" hidden></div>
 </div>
-<script src="app.js"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-/* Dark unless the visitor picks light (theme.js adds the class). */
+/* Always dark, whatever the visitor's device is set to. */
 :root {
   color-scheme: dark;
   --page: #111111;
@@ -15,22 +15,6 @@
   --good: #0aac23;
   --banner: #3a3214;
 }
-:root.light {
-  color-scheme: light;
-  --page: #f5f5f4;
-  --surface-1: #ffffff;
-  --border: #e4e4e2;
-  --grid: #ececea;
-  --text-primary: #191919;
-  --text-secondary: #666666;
-  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600; --series-5: #ee7fac; --series-6: #008a17;
-  --land: #e6e8eb;
-  --track: #eef3fa;
-  --critical: #dc3c3d;
-  --serious: #f18a59;
-  --good: #0aac23;
-  --banner: #fff4d6;
-}
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 body { background: var(--page); }
@@ -43,9 +27,6 @@ h1 { font-size: 30px; margin: 0 0 6px; letter-spacing: -0.01em; }
 h2 { font-size: 16px; margin: 0; font-weight: 600; }
 .top { display: flex; justify-content: space-between; gap: 24px; align-items: flex-start; margin-bottom: 20px; }
 .lede { margin: 0; color: var(--text-secondary); max-width: 760px; }
-/* The button and the time sit together at the top right. */
-.top-side { display: flex; align-items: center; gap: 12px; }
-.top-side .updated { margin: 0; }
 .updated { color: var(--text-secondary); font-size: 13px; white-space: nowrap; margin: 6px 0 0; }
 .banner { background: var(--banner); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; margin: 0 0 16px; font-weight: 600; }
 .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin-bottom: 16px; min-width: 0; }
@@ -134,6 +115,13 @@ h3 { font-size: 15px; font-weight: 600; margin: 20px 0 6px; }
 .charts-2 .card { border: 0; padding: 0; margin: 0; }
 @media (max-width: 900px) { .charts-2 { grid-template-columns: 1fr; } }
 .table-view.tall { max-height: 420px; }
+/* On phones each row becomes a short list, so no column runs off the edge. */
+@media (max-width: 700px) {
+  .stack tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--grid); }
+  .stack tr.head { display: none; }
+  .stack td, .stack td.num { display: flex; justify-content: space-between; gap: 16px; padding: 3px 0; border: 0; text-align: right; }
+  .stack td::before { content: attr(data-label); color: var(--text-secondary); text-align: left; white-space: nowrap; }
+}
 .nowrap { white-space: nowrap; }
 .barlist .raw { margin-left: 8px; font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--text-secondary); }
 .waiting { margin: 0 0 16px; }

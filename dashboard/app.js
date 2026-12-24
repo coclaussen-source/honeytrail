@@ -161,11 +161,15 @@ function hourly(s) {
       const t = svg("text", { x: m.l - 6, y: y + 4, "text-anchor": "end" }); t.textContent = fmt.format(v); axis.appendChild(t);
     }
     const bw = iw / data.length, gap = bw > 4 ? 1 : 0;
+    let free = 0;   // where the next date fits without touching the last one
     data.forEach((d, i) => {
+      const x = m.l + i * bw;
+      if (x < free || x + 74 > W) return;
       if (d.t.endsWith("T00:00Z") || (i === 0 && Number(d.t.slice(11, 13)) < 18)) {
-        const t = svg("text", { x: m.l + i * bw, y: H - 8 });
+        const t = svg("text", { x: x, y: H - 8 });
         t.textContent = new Date(d.t).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
         axis.appendChild(t);
+        free = x + 84;
       }
     });
     box.appendChild(axis);
@@ -465,7 +469,7 @@ function trackers(s) {
       { unit: " tries", empty: "Not used anywhere yet." }));
 
   if (!rows.length) return;
-  const root = document.getElementById("trail-table"), scroll = el("div", { class: "table-view tall" }), table = el("table"), head = el("tr");
+  const root = document.getElementById("trail-table"), scroll = el("div", { class: "table-view tall" }), table = el("table", { class: "stack" }), head = el("tr", { class: "head" });
   const timed = rows.some(r => r.hours_after_theft !== undefined);
   for (const [h, c] of [["When"], ["What they used"], ["From"], ["Tries", "num"], ["What they wanted"], ...(timed ? [["Time since theft"]] : []), ["How sure"]]) head.appendChild(el("th", c ? { class: c } : {}, h));
   table.appendChild(head);
@@ -476,6 +480,7 @@ function trackers(s) {
       el("td", {}, r.seen_from || "-"), el("td", { class: "num" }, fmt.format(r.uses || 1)), el("td", {}, r.goals ? r.goals.join(", ") : (r.tracker === "aws_canary_key_used" ? "Not recorded" : "-")));
     if (timed) tr.appendChild(el("td", { class: "nowrap" }, r.hours_after_theft === undefined ? "-" : duration(r.hours_after_theft * 60)));
     tr.appendChild(sure);
+    [...tr.children].forEach((td, i) => td.setAttribute("data-label", head.children[i].textContent));
     table.appendChild(tr);
   }
   scroll.appendChild(table);
