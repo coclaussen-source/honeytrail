@@ -55,6 +55,11 @@ class State:
             c.execute("INSERT INTO dumps VALUES (?,?,?,?,?)", (dump_id, time.time(), ip, kind, path))
             return dump_id, True
 
+    def add_dump(self, dump_id, ts, ip, kind, path):
+        """Note a list that was made ahead of time and has now been taken."""
+        with self._conn() as c:
+            c.execute("INSERT OR IGNORE INTO dumps VALUES (?,?,?,?,?)", (dump_id, ts, ip, kind, path))
+
     def record_people(self, dump_id, emails):
         """Remember who was in a download, as short hashes to keep the file small."""
         with self._conn() as c:

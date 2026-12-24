@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 
 try:  # Cowrie is only installed on the server; tests import convert() without it.
     from cowrie.core.config import CowrieConfig
@@ -78,6 +79,9 @@ def convert(event: dict, key: bytes) -> dict | None:
                    filename=clean(event.get("filename"), 120), techniques=["T1105"])
     elif eid == "cowrie.direct-tcpip.request":
         out.update(event="ssh_tunnel_request", dst=clean(f"{event.get('dst_ip')}:{event.get('dst_port')}", 80))
+    elif eid in ("honeytrail.list.opened", "honeytrail.list.delivered"):   # sent by cowrie_bait.py
+        out.update(event="ssh_list_" + eid.rsplit(".", 1)[1], dump=clean(event.get("dump"), 32), people=event.get("people"),
+                   path=clean(event.get("path"), 200), via=clean(event.get("via"), 10), techniques=["T1213"])
     elif eid == "cowrie.session.closed":
         out.update(event="ssh_closed", duration=event.get("duration"))
     else:
@@ -91,6 +95,11 @@ class Output(_Base):
         self.path = CowrieConfig.get("output_honeytrail", "logfile",
                                      fallback="/var/log/honeytrail-ssh/ssh.jsonl")
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        try:   # the bait is an extra: the fake server must run without it too
+            from honeytrail.cowrie_bait import install
+            install(CowrieConfig.get("output_honeytrail", "lists", fallback="/var/lib/honeytrail-lists"))
+        except Exception as e:
+            print(f"honeytrail: customer lists are off: {e}", file=sys.stderr)
 
     def stop(self):
         pass

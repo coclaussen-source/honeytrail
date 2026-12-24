@@ -11,11 +11,12 @@ ExecStart=/bin/bash -c 'AWS_DEFAULT_REGION=$HT_REGION /opt/honeytrail/.venv/bin/
   --mail-dir /var/lib/honeytrail-stats/mail-events --mail-s3 s3://$HT_DATA_BUCKET/mail-events/ \
   --geoip-city /var/lib/honeytrail-geo/GeoLite2-City.mmdb --geoip-asn /var/lib/honeytrail-geo/GeoLite2-ASN.mmdb \
   --abuseipdb-cache /var/lib/honeytrail-stats/abuseipdb.sqlite3 \
+  --ssh-lists /var/lib/honeytrail-lists \
   --out /var/lib/honeytrail-stats/stats.json --s3-out s3://$HT_DATA_BUCKET/stats/stats.json'
 Nice=10
 MemoryMax=300M
 ProtectSystem=strict
-ReadWritePaths=/var/lib/honeytrail-stats /var/lib/honeytrail
+ReadWritePaths=/var/lib/honeytrail-stats /var/lib/honeytrail -/var/lib/honeytrail-lists
 ReadOnlyPaths=/var/log/honeytrail /var/log/honeytrail-ssh
 PrivateTmp=yes
 NoNewPrivileges=yes

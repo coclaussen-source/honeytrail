@@ -31,6 +31,8 @@ bash $APP/deploy/render_env.sh
 systemctl daemon-reload
 systemctl restart nftables honeytrail
 systemctl enable honeytrail-cowrie honeytrail-report.timer
+# Cowrie needs its customer lists ready when it starts; the stats job makes them.
+systemctl start honeytrail-stats || echo "stats run failed; the timer will try again"
 systemctl restart honeytrail-cowrie
 systemctl start honeytrail-report.timer
 nginx -t && systemctl reload nginx

@@ -33,7 +33,7 @@ LockPersonality=yes
 CapabilityBoundingSet=
 SystemCallArchitectures=native
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
-ReadWritePaths=/var/lib/cowrie /var/log/honeytrail-ssh
+ReadWritePaths=/var/lib/cowrie /var/log/honeytrail-ssh -/var/lib/honeytrail-lists
 MemoryMax=256M
 TasksMax=64
 

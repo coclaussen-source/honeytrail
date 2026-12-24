@@ -9,6 +9,8 @@ install -d -o cowrie -g cowrie -m 750 /var/lib/cowrie /var/lib/cowrie/downloads 
 # The stats job (root) and logrotate read this; the web app user cannot write here.
 install -d -o cowrie -g honeytrail -m 750 /var/log/honeytrail-ssh
 install -d -o root -g cowrie -m 750 /etc/cowrie
+# Customer lists: the stats job fills ready/, and Cowrie moves each one to given/.
+install -d -o cowrie -g cowrie -m 750 /var/lib/honeytrail-lists /var/lib/honeytrail-lists/ready /var/lib/honeytrail-lists/given
 
 if [ ! -x /opt/cowrie/venv/bin/twistd ] || ! /opt/cowrie/venv/bin/pip show cowrie 2>/dev/null | grep -qx "Version: $COWRIE_VERSION"; then
   python3.11 -m venv /opt/cowrie/venv

@@ -2,6 +2,7 @@
 
 If an interviewer asks "how do you know?", the answer is one of these tests.
 """
+import csv
 import gzip
 import io
 import json
@@ -476,6 +477,48 @@ def test_ssh_config_keeps_plaintext_logs_off_and_forwarding_off():
     assert c.get("honeypot", "hostname") != "svr04", "Cowrie's default hostname is a known giveaway"
     unit = open(os.path.join(ROOT, "deploy", "systemd", "honeytrail-cowrie.service")).read()
     assert "StandardOutput=null" in unit, "Cowrie's own console log contains plain-text passwords"
+
+
+def test_ssh_lists_are_unique_same_size_and_given_once(env, tmp_path):
+    from honeytrail import ssh_lists
+    from honeytrail.cowrie_bait import Pool, covered
+    _, ext, cfg, _ = env
+    for d in ("ready", "given"):
+        (tmp_path / "lists" / d).mkdir(parents=True)
+    folder, clock = str(tmp_path / "lists"), [1e9]
+    assert ssh_lists.top_up(ext["store"], folder, keep=4) == 4 and ssh_lists.top_up(ext["store"], folder, keep=4) == 0
+    pool = Pool(folder, now=lambda: clock[0])
+    size = pool.size()
+    a, again, b = pool.take("203.0.113.1"), pool.take("203.0.113.1"), pool.take("203.0.113.2")
+    assert a == again and a[0] != b[0] and len(a[2]) == len(b[2]) == size and len(pool.ready()) == 2
+    people = [{r["Email"] for r in csv.DictReader(io.StringIO(x[2].decode()))} - set(ext["store"].by_email) for x in (a, b)]
+    assert [len(p) for p in people] == [cfg.flood_per_dump] * 2 and not people[0] & people[1]
+    clock[0] += 3601
+    assert pool.take("203.0.113.1")[0] not in (a[0], b[0]), "a new hour gets a new list"
+    pool.daily_bytes = 1
+    assert pool.take("203.0.113.9") is None, "the daily cap holds"
+    assert covered({(0, 5), (5, 9), (12, 9)}, 9) and not covered({(0, 5), (6, 9)}, 9) and not covered(set(), 9)
+
+
+def test_ssh_lists_count_once_and_trace_to_the_thief(env, tmp_path, monkeypatch):
+    from honeytrail.cowrie_output import convert
+    from stats.build_stats import build
+    _, ext, cfg, _ = env
+    monkeypatch.setenv("HT_IGNORE_IPS", "192.0.2.1")
+    n = cfg.flood_per_dump
+    rows = [("opened", "a" * 12, "203.0.113.5", n), ("delivered", "a" * 12, "203.0.113.5", n // 2), ("delivered", "a" * 12, "203.0.113.5", n),
+            ("opened", "b" * 12, "203.0.113.6", n), ("opened", "c" * 12, "203.0.113.7", n), ("delivered", "c" * 12, "203.0.113.7", 10),
+            ("opened", "d" * 12, "192.0.2.1", n), ("delivered", "d" * 12, "192.0.2.1", n)]
+    log = tmp_path / "ssh.jsonl"
+    log.write_text("".join(json.dumps(convert({"eventid": "honeytrail.list." + k, "src_ip": ip, "session": "s", "dump": d, "people": p,
+                                               "path": "/root/customers.csv"}, b"k" * 32)) + "\n" for k, d, ip, p in rows))
+    args = type("A", (), {"events": [str(log)], "state": cfg.state_db, "mail_dir": None, "launch_at": None,
+                          "geoip_city": None, "geoip_asn": None})
+    for _ in range(2):   # the stats job runs again and again over the same log
+        t = build(args, cfg)["totals"]
+        assert (t["fake_people_released"], t["people_files_completed"], t["people_files_partial"], t["people_files_started"]) == (n + 10, 1, 1, 3)
+    someone = ext["store"].flood_for("a" * 12)[7].email
+    assert ext["state"].dump_info(ext["state"].dump_for_marker(someone))["ip"] == "203.0.113.5"
 
 
 def test_ssh_login_with_planted_secret_traces_to_download(env, tmp_path):

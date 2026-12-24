@@ -30,6 +30,7 @@ from honeytrail.eventlog import pw_hmac, pw_key  # noqa: E402
 from honeytrail.config import load as load_config  # noqa: E402
 from honeytrail.datagen import Store  # noqa: E402
 from honeytrail.state import State  # noqa: E402
+from honeytrail import ssh_lists  # noqa: E402
 from stats.intent import Intent, wanted  # noqa: E402
 from stats.reputation import Reputation, summarize  # noqa: E402
 
@@ -472,6 +473,7 @@ def build(args, cfg):
     intent = Intent()
     activity = Counter()
     aims, aim_ips = Counter(), defaultdict(set)
+    ssh_opened, ssh_people = {}, {}
     dumps_state = {}
     if args.state and os.path.exists(args.state):
         dumps_state = State(args.state).all_dumps()
@@ -479,11 +481,17 @@ def build(args, cfg):
     for e in read_events(args.events):
         ev, ip = e.get("event"), e.get("ip")
         ts = parse_ts(e["ts"]) if e.get("ts") else None
+        if ev == "ssh_list_opened" and ts and ip and e.get("dump") not in dumps_state:
+            ssh_opened.setdefault(str(e.get("dump")), (ts.timestamp(), ip, safe(e.get("path"), 100)))
         # Our own visits (before launch, from the server itself, or from the owner) are not attacks.
         if (launch and ts and ts < launch) or (ip and is_ignored(ip, mine)):
             continue
         if ev and ev.startswith("ssh_") and ip:
             ssh.add(e, ip, ts, geo)
+            if ev in ("ssh_list_opened", "ssh_list_delivered"):
+                n = min(int(e.get("people") or 0), cfg.flood_per_dump) if ev == "ssh_list_delivered" else 0
+                old = ssh_people.get(e.get("dump"), (0, None))
+                ssh_people[e.get("dump")] = max(old, (n, ts), key=lambda x: x[0])
             intent.ssh_event(ip, e)
             camps.see(ip, ts)
             activity[ip] += 1
@@ -567,6 +575,15 @@ def build(args, cfg):
             tracker_rows.append(row)
 
     flood = released(getattr(args, "access_log", None) or [], launch, mine)
+    # Lists taken from the fake SSH server count the same way: once each.
+    for n, _ in ssh_people.values():
+        loot_new["people"] += 1
+        loot_kind["csv"] += 1
+        flood["people"] += n
+        flood["files"] += n == cfg.flood_per_dump
+        flood["partial"] += 0 < n < cfg.flood_per_dump
+    if ssh_opened and args.state:
+        ssh_lists.record(State(args.state), Store(cfg), dumps_state, ssh_opened)
     mail = build_mail(args, cfg, dumps_state, geo)
     tracker_rows.extend(mail.pop("_tracker_rows"))
     tracker_rows.extend(ssh_tracker_rows(ssh, cfg, args.state, dumps_state, geo))
@@ -706,10 +723,16 @@ def main():
     ap.add_argument("--launch-at", default=os.environ.get("HT_LAUNCH_AT"))
     ap.add_argument("--abuseipdb-cache", default=None,
                     help="SQLite cache file; lookups run only if HT_ABUSEIPDB_KEY is set")
+    ap.add_argument("--ssh-lists", default=None, help="folder of customer lists for the fake SSH server to keep filled")
     ap.add_argument("--out", default="var/stats.json")
     ap.add_argument("--s3-out", default=None)
     args = ap.parse_args()
     cfg = load_config()
+    if args.ssh_lists:
+        try:
+            ssh_lists.top_up(Store(cfg), args.ssh_lists)
+        except Exception as e:  # the bait must never stop the dashboard
+            print(f"ssh lists: {e}", file=sys.stderr)
     if args.mail_s3:
         sync_mail_from_s3(args.mail_s3, args.mail_dir)
     stats = build(args, cfg)

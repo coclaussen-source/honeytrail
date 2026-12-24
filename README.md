@@ -44,6 +44,7 @@ flowchart LR
 | `/backup.sql`, `/wp-snapshots/database.sql`, `/dump.zip`, `/site.tar.gz` and similar, any other believable name in any folder, open `uploads/backups/` folder | a mysqldump of `wp_users`, `wp_usermeta` and `wp_wc_customer_lookup` |
 | Plugin upload, theme editor | uploads hashed (SHA-256) and thrown away; "installation failed" |
 | `/wp-json/wc/v3/customers`, listed in `/wp-json/` | the shop's customer API, left open: the same flood as JSON |
+| `customers.csv` in the fake SSH server's home folders and backups | 10,000 new fake people per visitor per hour, by `cat`, `scp` or `sftp` |
 | REST user listing, `?author=1`, `readme.html`, feed | real-looking WordPress fingerprints |
 | SSH on port 22 | Cowrie fake shell; `root` gets in after the most obvious guesses fail. Commands are tagged with ATT&CK, downloads are blocked by the firewall, uploaded files are hashed and deleted after 7 days |
 
