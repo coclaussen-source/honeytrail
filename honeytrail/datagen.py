@@ -19,6 +19,7 @@ import csv
 import hashlib
 import hmac
 import io
+import json
 import random
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
@@ -419,6 +420,20 @@ def render_csv(store: Store, dump_id: str, rows=None):
             w.writerow([c.id, c.first, c.last, c.email, c.phone, c.address, c.city, c.state, c.postcode, "US",
                         c.orders, f"{c.spent:.2f}", c.registered.date().isoformat(), c.last_active.date().isoformat()])
         yield buf.getvalue()
+
+
+def render_api(store: Store, dump_id: str, rows=None):
+    """The shop's customer API, answering with everyone at once."""
+    rows = rows or store.rows_for(dump_id)
+    yield "["
+    for i, c in enumerate(rows):
+        yield ("," if i else "") + json.dumps({
+            "id": c.id, "date_created": c.registered.strftime("%Y-%m-%dT%H:%M:%S"), "email": c.email,
+            "first_name": c.first, "last_name": c.last, "role": "customer", "username": c.login,
+            "billing": {"address_1": c.address, "city": c.city, "state": c.state, "postcode": c.postcode,
+                        "country": "US", "phone": c.phone},
+            "orders_count": c.orders, "total_spent": f"{c.spent:.2f}"}, separators=(",", ":"))
+    yield "]"
 
 
 def _csv_chunks(header, rows, line):

@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import tarfile
+import time
 import zipfile
 
 import pytest
@@ -138,6 +139,37 @@ def test_packed_dumps_and_guessable_names_flood_too(env):
     conf = open(os.path.join(ROOT, "deploy", "nginx.conf")).read()
     slow = re.search(r"location ~\* (\S+) \{", conf).group(1)
     assert all(re.search(slow, p) for p in [*PACKED_SQL_PATHS, *SQL_PATHS, *CSV_PATHS])
+
+
+def test_believable_names_flood_and_nonsense_does_not(env):
+    from honeytrail.app import guessed_file
+    client, ext, cfg, events = env
+    good = {"/old/site-2024.zip": "sql", "/db_backup.sql.gz": "sql", "/copperwickcandles.com.zip": "sql", "/clients_2025.csv": "csv",
+            "/wp-content/backups/Full-Backup.tar.gz": "sql", "/email-list.csv": "newsletter", "/all/orders-export.csv": "orders"}
+    for i, (path, kind) in enumerate(good.items()):
+        r = client.get(path, environ_base={"REMOTE_ADDR": f"203.0.113.{i}"})
+        assert (r.status_code, r.headers.get("X-Ht-People")) == (200, str(cfg.flood_per_dump)), path
+        assert events("loot_issued")[-1]["kind"] == kind, path
+    for path in ("/qwzxv.zip", "/12345.sql", "/backup.php", "/jquery.min.js.zip", "/wp-content/plugins/akismet.zip", "/.env.zip"):
+        assert client.get(path).status_code == 404, path
+    start = time.time()
+    for path in ("/" + "1" * 190 + ".zip", "/" + "wpdb" * 45 + ".zipx", "/" + "backup-" * 27, "/a" * 90 + ".sql"):
+        guessed_file(path)
+    assert time.time() - start < 0.05, "a crafted name can't tie up the server"
+
+
+def test_open_customer_api_floods_once(env):
+    client, ext, cfg, events = env
+    assert "/wc/v3/customers" in client.get("/wp-json/").json["routes"]
+    who = {"environ_base": {"REMOTE_ADDR": "203.0.113.50"}}
+    r = client.get("/wp-json/wc/v3/customers?per_page=100", **who)
+    people = r.json
+    emails = {p["email"] for p in people} - set(ext["store"].by_email)
+    assert len(emails) == cfg.flood_per_dump and r.headers["X-Ht-People"] == str(cfg.flood_per_dump)
+    assert client.get("/wp-json/wc/v3/customers?page=2", **who).json == []
+    assert client.get("/?rest_route=/wc/v3/customers", **who).json == people, "same visitor, same people"
+    assert ext["state"].dump_info(ext["state"].dump_for_marker(next(iter(emails))))["ip"] == "203.0.113.50"
+    assert [e["new_dump"] for e in events("loot_issued")] == [True, False]
 
 
 def test_every_link_we_plant_leads_to_a_customer_file(env):

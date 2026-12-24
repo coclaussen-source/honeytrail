@@ -31,7 +31,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from . import attack
 from .config import load as load_config
 from . import shop
-from .datagen import Store, planted_secrets, render_csv, render_newsletter, render_orders, render_sql
+from .datagen import Store, planted_secrets, render_api, render_csv, render_newsletter, render_orders, render_sql
 from .eventlog import EventLog, clean, password_fields
 from .state import State
 from stats.intent import canary_actions
@@ -60,12 +60,35 @@ CSV_PATHS = {
     "/orders.csv": "orders",
     "/wp-content/uploads/wc-exports/orders-2025.csv": "orders",
 }
-PEOPLE_KINDS = {"sql": render_sql, "csv": render_csv, "newsletter": render_newsletter, "orders": render_orders}
+PEOPLE_KINDS = {"sql": render_sql, "csv": render_csv, "newsletter": render_newsletter, "orders": render_orders,
+                "api": render_api}
+# Bots guess far more names than we can list, so any believable backup or export
+# name works, in any folder: /old/site-2024.zip, /db_backup.sql.gz, /clients.csv.
+# Nonsense names still get a 404, or the shop would obviously be a trap.
+_NAME = (r"(?:backups?|bak|db|databases?|dump|mysqldump|mysql|sql|wordpress|wp|site|website|www|web|html|public_html|htdocs|"
+         r"shop|store|woocommerce|copperwick(?:-?candles?)?(?:\.com)?|data|users?|customers?|clients?|members?|contacts?|"
+         r"emails?|subscribers?|newsletter|orders?|exports?|full|old|new|latest|final|prod|production|live|archive|"
+         r"admin|home|root|my|local|list|\d{1,8}(?!\d))")
+GUESSED = re.compile(r"^(?:/[\w-]{1,40}){0,4}/" + _NAME + r"(?:[-_. ]?" + _NAME + r"){0,5}\.(sql|csv|sql\.gz|zip|tar\.gz|tgz)$", re.I)
+
+
+def guessed_file(path):
+    """(kind, packing) for a believable customer file name, or None."""
+    m = GUESSED.match(path) if len(path) <= 200 else None
+    if not m or re.fullmatch(r"[\d._ -]+", path.rsplit("/", 1)[1][:-len(m.group(1)) - 1]):
+        return None
+    ext, name = m.group(1).lower(), path.rsplit("/", 1)[1].lower()
+    if ext == "csv":
+        return ("orders" if "order" in name else "newsletter" if re.search("mail|subscriber|newsletter", name) else "csv"), None
+    return "sql", {"sql": None, "sql.gz": "gz", "zip": "zip"}.get(ext, "tgz")
+
+
 SECRET_PATHS = {"/.env", "/.env.bak", "/.env.old", "/.env.production", "/.env.local", "/.env.backup", "/.env.prod",
                 "/wp-config.php.bak",
                 "/wp-config.php.old", "/wp-config.php.save", "/wp-config.php~", "/wp-config.php.orig",
                 "/wp-config.bak", "/wp-config.old", "/wp-config.txt", "/wp-config.php.txt"}
 BACKUP_DATE = "2025-11-02 03:14"
+CUSTOMER_API = "/wc/v3/customers"   # left open "by mistake", and listed in /wp-json/
 SQL_SIZE = "4.2M"
 # Open folders. Every customer file listed here is really served (tested).
 FOLDERS = {
@@ -256,8 +279,9 @@ def create_app(cfg=None):
         return Response("User-agent: *\nDisallow: /wp-admin/\nAllow: /wp-admin/admin-ajax.php\n"
                         "Disallow: /wp-content/uploads/\nDisallow: /wp-content/uploads/backups/\n"
                         "Disallow: /wp-content/uploads/wc-exports/\nDisallow: /wp-content/debug.log\n"
+                        "Disallow: /wp-json/wc/\nDisallow: /*rest_route=\n"
                         + "".join(f"Disallow: {f}\n" for f in FOLDERS if f.count("/") == 2)
-                        + "Disallow: /*.sql\nDisallow: /*.csv\nDisallow: /*.zip\nDisallow: /*.gz\n",
+                        + "Disallow: /*.sql\nDisallow: /*.csv\nDisallow: /*.zip\nDisallow: /*.gz\nDisallow: /*.tgz\n",
                         mimetype="text/plain")
 
     # ------------------------------------------------------------ middleware
@@ -312,6 +336,8 @@ def create_app(cfg=None):
             return redirect(f"/author/{slug}/", 301) if slug else abort(404)
         if request.args.get("rest_route", "").startswith("/wp/v2/users"):
             return wp_users()
+        if request.args.get("rest_route", "").rstrip("/") == CUSTOMER_API:
+            return customer_api()
         return storefront("home")
 
     def storefront(view, title="", p=None):
@@ -406,7 +432,10 @@ def create_app(cfg=None):
     @app.get("/wp-json/")
     def wp_json():
         return {"name": cfg.shop_name, "description": "Hand-poured soy candles", "url": cfg.site_url,
-                "home": cfg.site_url, "namespaces": ["oembed/1.0", "wp/v2", "wc/store/v1", "wp-site-health/v1"],
+                "home": cfg.site_url, "namespaces": ["oembed/1.0", "wp/v2", "wc/v3", "wc/store/v1", "wp-site-health/v1"],
+                "routes": {r: {"namespace": r[1:].rsplit("/", 1)[0], "methods": ["GET"],
+                               "_links": {"self": [{"href": f"{cfg.site_url}/wp-json{r}"}]}}
+                           for r in ("/wp/v2/users", CUSTOMER_API)},
                 "authentication": {"application-passwords": {"endpoints": {
                     "authorization": f"{cfg.site_url}/wp-admin/authorize-application.php"}}}}
 
@@ -417,6 +446,14 @@ def create_app(cfg=None):
                  "slug": "copperwick"},
                 {"id": 2, "name": "Shop Manager", "url": "", "description": "",
                  "link": f"{cfg.site_url}/author/shopmanager/", "slug": "shopmanager"}]
+
+    @app.get("/wp-json" + CUSTOMER_API)
+    @app.get("/wp-json" + CUSTOMER_API + "/")
+    def customer_api():
+        page = request.args.get("page", "1")
+        if page.isdigit() and int(page[:6]) > 1:
+            return Response("[]", mimetype="application/json")   # everyone was on page 1
+        return people_file("api", "application/json")
 
     @app.post("/wp-json/cw-hooks/v1/<token>")
     def canary_webhook(token):
@@ -589,6 +626,9 @@ def create_app(cfg=None):
             return people_file("sql", PACKED_MIME[how], packed=how)
         if path in CSV_PATHS:
             return people_file(CSV_PATHS[path], "text/csv")
+        if guess := guessed_file(path):
+            kind, how = guess
+            return people_file(kind, PACKED_MIME[how] if how else "application/sql" if kind == "sql" else "text/csv", packed=how)
         if path in DEBUG_LOGS:
             return Response(render_template("debug-log.txt", cfg=cfg), mimetype="text/plain")
         if path in FOLDERS:

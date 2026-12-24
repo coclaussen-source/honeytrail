@@ -327,7 +327,7 @@ def top(counter, ips_by_key, min_ips, n=10, label_fn=safe):
     return rows
 
 
-PEOPLE_KINDS = ("sql", "csv", "newsletter", "orders")
+PEOPLE_KINDS = ("sql", "csv", "newsletter", "orders", "api")
 
 
 # nginx counts bytes handed to the network, and up to this much can still be in
