@@ -82,7 +82,7 @@ function learned(s) {
   const lists = t.people_files_started || 0, configs = t.config_files_taken || 0;
   if (configs > lists) {
     out.push(["So far, they want passwords more than customers.", fmt.format(configs) + " config files stolen, " + fmt.format(lists) +
-      (lists === 1 ? " customer list" : " customer lists") + ". Links to the customer lists were only added on December 23, so this could change."]);
+      (lists === 1 ? " customer list" : " customer lists") + ". We made the customer lists easier to find and steal on December 23 and 24, so this could change."]);
   }
   const rented = (r.usage_types || []).find(u => u.label === "Data Center/Web Hosting/Transit");
   if (rented && r.checked && rented.n / r.checked > 0.5) {
@@ -308,7 +308,7 @@ const PATH_TEXT = [
   [/^\/cart\//, "Cart"], [/^\/wp-json\/wp\/v2\/users/, "List of site users"], [/^\/wp-json/, "WordPress data feed"],
   [/^\/wp-login\.php/, "Login page"], [/^\/xmlrpc\.php/, "Remote login (XML-RPC)"], [/^\/wp-admin/, "Admin area"],
   [/^\/\.env/, "Secret settings file"], [/^\/wp-config/, "WordPress config backup"], [/^\/\.git/, "Source code history"],
-  [/\.(sql|zip|gz)$/, "Database backup"], [/\.csv$/, "Customer list"], [/^\/wp-content\/uploads/, "Uploads folder"],
+  [/\.(sql|zip|gz|tgz|rar|7z|tar|bak)$/, "Database backup"], [/\.csv$/, "Customer list"], [/^\/wp-content\/uploads/, "Uploads folder"],
   [/\.css$/, "Page styling"], [/\.js$/, "Page script"], [/^\/feed/, "News feed"], [/debug\.log$|error_log$/, "Error log"],
 ];
 function pathName(p) { const m = PATH_TEXT.find(([rx]) => rx.test(p)); return m ? m[1] : null; }
@@ -317,7 +317,7 @@ function campaignName(c) {
   const steps = c.label.split(" → "), any = rx => steps.some(p => rx.test(p));
   if (c.kind === "SSH commands") return any(/authorized_keys|\.ssh/) ? "Trying to keep SSH access" : "Running the same SSH commands";
   if (any(/\.env|wp-config|\.git|\.aws|credential/)) return "Hunting for passwords";
-  if (any(/\.(sql|csv|zip|gz)$|backup/)) return "Hunting for customer data";
+  if (any(/\.(sql|csv|zip|gz|tgz|rar|7z|tar|bak)$|backup/)) return "Hunting for customer data";
   if (any(/wp-login|xmlrpc|wp-admin/)) return "Trying to log in";
   if (any(/console|server-status|actuator|manager/)) return "Looking for exposed server tools";
   if (any(/\.(css|js)$/)) return "Loading the whole shop like a real browser";
