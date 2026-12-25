@@ -46,10 +46,16 @@ class Config:
     canary_accounts: int = int(os.environ.get("HT_CANARY_ACCOUNTS", "100"))
 
     # Logins that "work". Any username in the first list with any password in
-    # the second gets into the fake admin area.
-    weak_usernames: list = field(default_factory=lambda: _list("HT_WEAK_USERNAMES", ["admin", "copperwick"]))
+    # the other two gets into the fake admin area. The shop lists "shopmanager"
+    # as a user; "shopmanage" is how many bots type it.
+    weak_usernames: list = field(default_factory=lambda: _list(
+        "HT_WEAK_USERNAMES", ["admin", "copperwick", "shopmanager", "shopmanage"]))
     weak_passwords: list = field(default_factory=lambda: _list(
         "HT_WEAK_PASSWORDS", ["admin123", "Password1", "copperwick2019", "candles123"]))
+    # The passwords bots try most. Kept apart from the list above, because trying
+    # one of those on the SSH server counts as reuse of a shop password, and
+    # everybody tries these.
+    common_passwords: list = field(default_factory=lambda: _list("HT_COMMON_PASSWORDS", ["password", "pass", "admin"]))
 
     # Optional Canarytokens.org AWS key, planted in the fake .env file.
     canary_aws_key_id: str = os.environ.get("HT_CANARY_AWS_KEY_ID", "")

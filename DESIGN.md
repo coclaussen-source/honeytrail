@@ -23,7 +23,7 @@ Not a goal: "confusing attackers" or poisoning breach markets. One site can't do
 A WooCommerce candle shop ("Copperwick Candle Co.", fictional) on an outdated WordPress version. A real WordPress shop would show attackers:
 
 * `wp-login.php` and `xmlrpc.php` (including `system.multicall`), user listing through the REST API and `?author=`
-* a fake admin area that two weak logins get into, with a customer list and an Export CSV button
+* a fake admin area that weak logins get into, with a customer list and an Export CSV button
 * the files bots look for: `/.env`, `wp-config.php.bak` and similar, a `.sql` backup, an open `uploads/backups/` folder
 
 There is no PHP and no database. The site is a small Flask app that answers like WordPress.
@@ -47,7 +47,7 @@ The data matches what a WooCommerce store holds: `wp_users` with password hashes
 * City, state and ZIP are real; street number and street name are random.
 * Every value comes from the master secret through HMAC, so the public code can't predict the data, and the same secret always rebuilds it.
 
-**Known giveaways (accepted):** the shop answers to many guessable backup names, more than a real one would. Every customer uses one of our own email domains, and the phone block is the fiction range. Flood addresses always contain numbers, because each has to be unique across every download. The names on the fake admin's Users page don't match the export. A person who looks closely could tell. Automated tools that harvest and resell dumps don't check. We chose safety over realism here on purpose.
+**Known giveaways (accepted):** the shop answers to many guessable backup names, more than a real one would, and a `.rar` or `.7z` from it is a zip inside. Every customer uses one of our own email domains, and the phone block is the fiction range. Flood addresses always contain numbers, because each has to be unique across every download. The names on the fake admin's Users page don't match the export. A person who looks closely could tell. Automated tools that harvest and resell dumps don't check. We chose safety over realism here on purpose.
 
 ## Trackers
 
