@@ -45,6 +45,7 @@ h2 { font-size: 16px; margin: 0; font-weight: 600; }
 .grid-2 .card, .grid-3 .card { margin-bottom: 0; }
 .grid-2 { margin-bottom: 16px; }
 @media (max-width: 900px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } .top { flex-direction: column; } }
+.grid-2:has(> .card[hidden]) { grid-template-columns: minmax(0, 1fr); }  /* one card left: use the full width */
 
 .map-wrap svg { width: 100%; height: auto; display: block; }
 .map-wrap .land { fill: var(--land); }

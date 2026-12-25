@@ -491,8 +491,12 @@ function trackers(s) {
 function mail(s) {
   const root = document.getElementById("mail");
   const m = s.mail || {}, rate = m.rate_per_address;
-  if (!rate) { root.appendChild(el("p", { class: "empty" }, "Email tracking is not connected yet.")); return; }
+  if (!rate) return;
   const hit = m.addresses_hit || {};
+  // Shown once either group gets mail, not only the stolen one, so the page
+  // can't show just the result we hoped for.
+  if (!hit.marker && !hit.control) return;
+  document.getElementById("mail-card").hidden = false;
   const grid = el("div", { class: "compare" });
   const tile = (label, value, sub) => { const k = el("div", { class: "kpi" }); k.append(el("div", { class: "label" }, label), el("div", { class: "value" }, value), el("div", { class: "sub" }, sub)); return k; };
   grid.append(
@@ -502,7 +506,7 @@ function mail(s) {
   root.appendChild(grid);
   const lift = rate.lift;
   root.appendChild(el("p", {}, lift ? `Stolen addresses get mail ${lift}× as often as ones never published.` :
-    (rate.published > 0 ? "Stolen addresses are getting mail and the secret ones are not." : (m.published_addresses ? "No mail to stolen addresses yet." : "No customer list has been stolen yet, so there is nothing to compare."))));
+    (rate.published > 0 ? "Stolen addresses are getting mail and the secret ones are not." : "No mail to stolen addresses yet.")));
   root.appendChild(el("p", { class: "note" }, fmt.format((m.by_kind || {}).marker || 0) + " emails reached addresses unique to one download. " +
     fmt.format((m.by_kind || {}).other_ours || 0) + " went to made-up addresses on our domains (guessing spam)."));
 }
