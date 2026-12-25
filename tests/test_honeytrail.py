@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tarfile
 import time
+import xml.etree.ElementTree as ET
 import zipfile
 
 import pytest
@@ -131,7 +132,7 @@ def test_packed_dumps_and_guessable_names_flood_too(env):
             body = gzip.decompress(r.data)
         elif how == "zip":
             body = zipfile.ZipFile(io.BytesIO(r.data)).read("database.sql")
-        elif how == "tgz":
+        elif how in ("tgz", "tar"):
             body = tarfile.open(fileobj=io.BytesIO(r.data)).extractfile("database.sql").read()
         else:
             body = r.data
@@ -146,17 +147,92 @@ def test_believable_names_flood_and_nonsense_does_not(env):
     from honeytrail.app import guessed_file
     client, ext, cfg, events = env
     good = {"/old/site-2024.zip": "sql", "/db_backup.sql.gz": "sql", "/copperwickcandles.com.zip": "sql", "/clients_2025.csv": "csv",
-            "/wp-content/backups/Full-Backup.tar.gz": "sql", "/email-list.csv": "newsletter", "/all/orders-export.csv": "orders"}
+            "/wp-content/backups/Full-Backup.tar.gz": "sql", "/email-list.csv": "newsletter", "/all/orders-export.csv": "orders",
+            "/backup.rar": "sql", "/backup.7z": "sql", "/old/site.tar": "sql", "/backup.sql.bak": "sql", "/db.gz": "sql",
+            "/1.zip": "sql", "/2024.zip": "sql", "/2025-11-02.sql": "sql", "/20251102.tar.gz": "sql"}
+    slow = re.search(r"location ~\* (\S+) \{", open(os.path.join(ROOT, "deploy", "nginx.conf")).read()).group(1)
+    assert all(re.search(slow, p) for p in good), "nginx must treat every one as a customer file"
     for i, (path, kind) in enumerate(good.items()):
         r = client.get(path, environ_base={"REMOTE_ADDR": f"203.0.113.{i}"})
         assert (r.status_code, r.headers.get("X-Ht-People")) == (200, str(cfg.flood_per_dump)), path
         assert events("loot_issued")[-1]["kind"] == kind, path
-    for path in ("/qwzxv.zip", "/12345.sql", "/backup.php", "/jquery.min.js.zip", "/wp-content/plugins/akismet.zip", "/.env.zip"):
+    for path in ("/qwzxv.zip", "/12345.sql", "/99.zip", "/2024-99.zip", "/index.php.bak", "/backup.php", "/jquery.min.js.zip", "/wp-content/plugins/akismet.zip", "/.env.zip"):
         assert client.get(path).status_code == 404, path
     start = time.time()
     for path in ("/" + "1" * 190 + ".zip", "/" + "wpdb" * 45 + ".zipx", "/" + "backup-" * 27, "/a" * 90 + ".sql"):
         guessed_file(path)
     assert time.time() - start < 0.05, "a crafted name can't tie up the server"
+
+
+def test_archives_open_whatever_they_are_called(env):
+    client, ext, cfg, events = env
+    for path in ("/backup.rar", "/backup.7z", "/backup.zip"):
+        assert zipfile.ZipFile(io.BytesIO(client.get(path).data)).read("database.sql").startswith(b"-- MySQL dump"), path
+    assert tarfile.open(fileobj=io.BytesIO(client.get("/backup.tar").data), mode="r:").getnames() == ["database.sql"]
+    assert gzip.decompress(client.get("/db.gz").data).startswith(b"-- MySQL dump")
+    assert client.get("/backup.sql.bak").data.startswith(b"-- MySQL dump")
+
+
+def test_the_logins_bots_try_most_lead_to_the_export(env):
+    client, ext, cfg, events = env
+    slugs = {u["slug"] for u in client.get("/wp-json/wp/v2/users").json}
+    assert slugs <= set(cfg.weak_usernames), "every username the shop gives away can be guessed into"
+    for user in (*slugs, "Copperwick", "shopmanage", "admin"):
+        for pw in ("password", "pass", "admin", "admin123"):
+            r = client.post("/wp-login.php", data={"log": user, "pwd": pw})
+            assert (r.status_code, r.headers["Location"]) == (302, "/wp-admin/"), (user, pw)
+    export = re.search(r'href="([^"]+action=export)"', client.get("/wp-admin/").data.decode()).group(1)
+    assert client.get(export.replace("&amp;", "&")).headers["X-Ht-People"] == str(cfg.flood_per_dump)
+    assert client.post("/wp-login.php", data={"log": "admin", "pwd": "letmein"}).status_code == 200, "not everything works"
+    assert client.post("/wp-login.php", data={"log": "bob", "pwd": "password"}).status_code == 200
+
+
+def test_common_shop_passwords_on_ssh_are_not_tracker_hits(env):
+    from types import SimpleNamespace
+    from honeytrail.eventlog import pw_hmac, pw_key
+    from stats.build_stats import ssh_tracker_rows
+    client, ext, cfg, events = env
+    geo = SimpleNamespace(lookup=lambda ip: {"country_name": "Unknown"})
+
+    def hits(passwords):
+        tried = [("2026-12-24T00:00:00Z", "203.0.113.7", pw_hmac(pw_key(cfg.secret), p)) for p in passwords]
+        return [r["tracker"] for r in ssh_tracker_rows(SimpleNamespace(login_rows=tried), cfg, cfg.state_db, {}, geo)]
+    assert hits(cfg.common_passwords) == [], "everybody tries these, so they prove nothing"
+    assert hits(["copperwick2019"]) == ["shop_admin_password_on_ssh"]
+
+
+def xmlrpc_body(method, *params):
+    def value(p):
+        if isinstance(p, list):
+            return "<array><data>" + "".join(f"<value>{value(x)}</value>" for x in p) + "</data></array>"
+        if isinstance(p, dict):
+            return "<struct>" + "".join(f"<member><name>{k}</name><value>{value(v)}</value></member>"
+                                        for k, v in p.items()) + "</struct>"
+        return f"<string>{p}</string>"
+    return (f'<?xml version="1.0"?><methodCall><methodName>{method}</methodName><params>'
+            + "".join(f"<param><value>{value(p)}</value></param>" for p in params) + "</params></methodCall>")
+
+
+def test_every_xmlrpc_login_is_seen_whichever_call_carries_it(env):
+    from honeytrail.app import XMLRPC_LOGINS
+    client, ext, cfg, events = env
+
+    def attempts(body):
+        before = len(events("login_attempt"))
+        r = client.post("/xmlrpc.php", data=body, content_type="text/xml")
+        ET.fromstring(r.data)   # always well-formed XML
+        return [e["success"] for e in events("login_attempt")[before:]], r.data
+    client.get("/")   # so the log exists
+    for m in sorted(XMLRPC_LOGINS):
+        who = [] if m in ("wp.getUsersBlogs", "metaWeblog.getUsersBlogs") else ["1"]
+        tried, body = attempts(xmlrpc_body(m, *who, "admin", "nope"))
+        assert tried == [False] and b"Incorrect username or password" in body, m
+        tried, body = attempts(xmlrpc_body(m, *who, "shopmanager", "password"))
+        assert tried == [True] and b"Incorrect username" not in body, m
+    call = {"methodName": "wp.getUsersBlogs", "params": ["admin", "nope"]}
+    wrapped = {"methodName": "wp.getUsersBlogs", "params": [["admin", "nope"]]}
+    assert attempts(xmlrpc_body("system.multicall", [call, wrapped]))[0] == [False, False]
+    assert attempts("\n  " + xmlrpc_body("wp.getUsersBlogs", "admin", "nope"))[0] == [False]
 
 
 def test_open_customer_api_floods_once(env):

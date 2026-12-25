@@ -41,13 +41,18 @@ SQL_PATHS = {"/backup.sql", "/db.sql", "/database.sql", "/dump.sql", "/wp-conten
              "/wp-content/uploads/backup.sql", "/copperwick.sql", "/wordpress.sql", "/copperwickcandles.sql",
              "/wp-snapshots/database.sql", "/wp-content/database.sql", "/wp-content/mysql.sql", "/mysql.sql",
              "/backup/backup.sql", "/backups/backup.sql", "/sql/database.sql", "/db/backup.sql", "/dump/dump.sql",
-             "/old/backup.sql", "/users.sql", "/data.sql", "/site.sql", "/wp.sql"}
+             "/old/backup.sql", "/users.sql", "/data.sql", "/site.sql", "/wp.sql",
+             "/wp-content/backup-db/1762053240_-_copperwick.sql"}
 # The same database, packed the way people (and backup plugins) leave it lying around.
 PACKED_SQL_PATHS = {
     BACKUP_GZ: "gz", "/backup.sql.gz": "gz", "/database.sql.gz": "gz", "/dump.sql.gz": "gz", "/db.sql.gz": "gz",
     "/backup.zip": "zip", "/dump.zip": "zip", "/database.zip": "zip", "/db.zip": "zip", "/site.zip": "zip",
     "/copperwickcandles.zip": "zip", "/wp-content/backup.zip": "zip", "/www.zip": "zip", "/public_html.zip": "zip",
-    "/backup.tar.gz": "tgz", "/site.tar.gz": "tgz",
+    "/backup.tar.gz": "tgz", "/site.tar.gz": "tgz", "/backup.tar": "tar",
+    # Where popular backup plugins keep their files, named the way they name them.
+    "/wp-content/updraft/backup_2025-11-02-0314_Copperwick_Candle_Co_3f9a1c7be204-db.gz": "gz",
+    "/wp-content/backups/copperwick-2025-11-02.zip": "zip",
+    "/wp-content/backups-dup-lite/20251102_copperwick_8d1f3c5ab7e92046_20251102031400_archive.zip": "zip",
 }
 CSV_PATHS = {
     "/customers.csv": "csv", "/export.csv": "csv", "/users.csv": "csv", "/customer.csv": "csv",
@@ -69,18 +74,28 @@ _NAME = (r"(?:backups?|bak|db|databases?|dump|mysqldump|mysql|sql|wordpress|wp|s
          r"shop|store|woocommerce|copperwick(?:-?candles?)?(?:\.com)?|data|users?|customers?|clients?|members?|contacts?|"
          r"emails?|subscribers?|newsletter|orders?|exports?|full|old|new|latest|final|prod|production|live|archive|"
          r"admin|home|root|my|local|list|\d{1,8}(?!\d))")
-GUESSED = re.compile(r"^(?:/[\w-]{1,40}){0,4}/" + _NAME + r"(?:[-_. ]?" + _NAME + r"){0,5}\.(sql|csv|sql\.gz|zip|tar\.gz|tgz)$", re.I)
+GUESSED = re.compile(r"^(?:/[\w-]{1,40}){0,4}/" + _NAME + r"(?:[-_. ]?" + _NAME +
+                     r"){0,5}\.(sql|csv|bak|sql\.gz|gz|zip|rar|7z|tar|tar\.gz|tgz)$", re.I)
+# Names made only of digits are believable when they count or give a date: /1.zip,
+# /2024.zip, /2025-11-02.sql. Any other number is somebody testing for a trap.
+_NUMBER = re.compile(r"\d|20[12]\d(?:[-_.]?[01]\d(?:[-_.]?[0-3]\d)?)?")
+# A .rar or .7z is really a zip inside. Unpackers go by the content, not the name.
+PACKED_EXT = {"sql": None, "bak": None, "sql.gz": "gz", "gz": "gz", "zip": "zip", "rar": "zip", "7z": "zip",
+              "tar": "tar", "tar.gz": "tgz", "tgz": "tgz"}
 
 
 def guessed_file(path):
     """(kind, packing) for a believable customer file name, or None."""
     m = GUESSED.match(path) if len(path) <= 200 else None
-    if not m or re.fullmatch(r"[\d._ -]+", path.rsplit("/", 1)[1][:-len(m.group(1)) - 1]):
+    if not m:
+        return None
+    stem = path.rsplit("/", 1)[1][:-len(m.group(1)) - 1]
+    if re.fullmatch(r"[\d._ -]+", stem) and not _NUMBER.fullmatch(stem):
         return None
     ext, name = m.group(1).lower(), path.rsplit("/", 1)[1].lower()
     if ext == "csv":
         return ("orders" if "order" in name else "newsletter" if re.search("mail|subscriber|newsletter", name) else "csv"), None
-    return "sql", {"sql": None, "sql.gz": "gz", "zip": "zip"}.get(ext, "tgz")
+    return "sql", PACKED_EXT[ext]
 
 
 SECRET_PATHS = {"/.env", "/.env.bak", "/.env.old", "/.env.production", "/.env.local", "/.env.backup", "/.env.prod",
@@ -110,9 +125,24 @@ FOLDERS = {
     "/export/": [("customers.csv", "2025-11-02 08:02", "1.4M")],
     "/exports/": [("customers.csv", "2025-11-02 08:02", "1.4M")],
     "/files/": [("customers.csv", "2025-11-02 08:02", "1.4M")],
+    "/wp-content/updraft/": [("backup_2025-11-02-0314_Copperwick_Candle_Co_3f9a1c7be204-db.gz", BACKUP_DATE, "1.3M")],
+    "/wp-content/backups/": [("copperwick-2025-11-02.zip", BACKUP_DATE, "1.3M")],
+    "/wp-content/backups-dup-lite/": [("20251102_copperwick_8d1f3c5ab7e92046_20251102031400_archive.zip", BACKUP_DATE, "1.3M")],
+    "/wp-content/backup-db/": [("1762053240_-_copperwick.sql", BACKUP_DATE, SQL_SIZE)],
 }
 DEBUG_LOGS = {"/wp-content/debug.log", "/debug.log", "/error_log"}
-PACKED_MIME = {"gz": "application/gzip", "tgz": "application/gzip", "zip": "application/zip"}
+PACKED_MIME = {"gz": "application/gzip", "tgz": "application/gzip", "zip": "application/zip",
+               "tar": "application/x-tar"}
+# WordPress calls that carry a username and password, which is all a bot needs to
+# test a login. Bots pick many different ones, so every one here checks it.
+XMLRPC_BLOGS = {"wp.getUsersBlogs", "metaWeblog.getUsersBlogs", "blogger.getUsersBlogs"}
+XMLRPC_UPLOADS = {"wp.uploadFile", "metaWeblog.newMediaObject"}
+XMLRPC_LOGINS = XMLRPC_BLOGS | XMLRPC_UPLOADS | {
+    "wp.getProfile", "wp.getOptions", "wp.getPosts", "wp.newPost", "wp.getUsers", "wp.getUser", "wp.getAuthors",
+    "wp.getCategories", "wp.getTags", "wp.getTaxonomies", "wp.getTerms", "wp.getComments", "wp.getCommentCount",
+    "wp.getPages", "wp.getPageList", "wp.getPost", "wp.getPostTypes", "wp.getPostFormats", "wp.getMediaLibrary",
+    "blogger.getUserInfo", "metaWeblog.getRecentPosts", "metaWeblog.getCategories", "metaWeblog.getPost",
+    "mt.getCategoryList", "mt.getRecentPostTitles"}
 MAX_UPLOAD_READ = 2 * 1024 * 1024
 
 
@@ -136,7 +166,8 @@ def pack(data, how):
         with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=4) as z:
             z.writestr(zipfile.ZipInfo("database.sql", (2025, 11, 2, 3, 14, 0)), data, zipfile.ZIP_DEFLATED, 4)
     else:
-        with tarfile.open(fileobj=out, mode="w:gz", compresslevel=4) as t:
+        with (tarfile.open(fileobj=out, mode="w") if how == "tar" else
+              tarfile.open(fileobj=out, mode="w:gz", compresslevel=4)) as t:
             info = tarfile.TarInfo("database.sql")
             info.size, info.mtime = len(data), 1762053240
             t.addfile(info, io.BytesIO(data))
@@ -222,7 +253,7 @@ def create_app(cfg=None):
 
     def is_weak_login(username, password):
         return (username or "").strip().lower() in [u.lower() for u in cfg.weak_usernames] and \
-            password in cfg.weak_passwords
+            password in (*cfg.weak_passwords, *cfg.common_passwords)
 
     def record_login(username, password, source, success):
         planted = bool(password and (state.dump_for_secret(password) or password in store.canary_by_password
@@ -280,8 +311,9 @@ def create_app(cfg=None):
                         "Disallow: /wp-content/uploads/\nDisallow: /wp-content/uploads/backups/\n"
                         "Disallow: /wp-content/uploads/wc-exports/\nDisallow: /wp-content/debug.log\n"
                         "Disallow: /wp-json/wc/\nDisallow: /*rest_route=\n"
-                        + "".join(f"Disallow: {f}\n" for f in FOLDERS if f.count("/") == 2)
-                        + "Disallow: /*.sql\nDisallow: /*.csv\nDisallow: /*.zip\nDisallow: /*.gz\nDisallow: /*.tgz\n",
+                        + "".join(f"Disallow: {f}\n" for f in FOLDERS if not f.startswith("/wp-content/uploads/"))
+                        + "Disallow: /*.sql\nDisallow: /*.csv\nDisallow: /*.zip\nDisallow: /*.gz\nDisallow: /*.tgz\n"
+                        "Disallow: /*.rar\nDisallow: /*.7z\nDisallow: /*.tar\nDisallow: /*.bak\n",
                         mimetype="text/plain")
 
     # ------------------------------------------------------------ middleware
@@ -543,8 +575,9 @@ def create_app(cfg=None):
 
     def xmlrpc_call(method, params, depth=0):
         """Returns (python result or None, fault tuple or None)."""
-        if method in ("wp.getUsersBlogs", "wp.getProfile", "wp.getOptions", "metaWeblog.getUsersBlogs",
-                      "wp.uploadFile", "metaWeblog.newMediaObject", "wp.getPosts", "wp.newPost"):
+        if len(params) == 1 and isinstance(params[0], list) and method != "system.multicall":
+            params = params[0]   # WordPress unwraps a lone list, and some bots send one
+        if method in XMLRPC_LOGINS:
             if method in ("wp.getUsersBlogs", "metaWeblog.getUsersBlogs") and len(params) >= 2:
                 user, pw = str(params[-2] or ""), str(params[-1] or "")
             elif len(params) >= 3:
@@ -559,17 +592,28 @@ def create_app(cfg=None):
                 return None, (403, "Incorrect username or password.")
             tag("T1078")
             emit("login_success", source=f"xmlrpc:{method}", username=clean(user, 128))
-            if method in ("wp.uploadFile", "metaWeblog.newMediaObject"):
+            if method in XMLRPC_UPLOADS:
                 tag("T1505.003")
                 emit("upload_attempt", filename=clean(str((params[3] or {}).get("name") if len(params) > 3 and
                                                           isinstance(params[3], dict) else ""), 200),
                      size=None, sha256=None, via="xmlrpc")
                 return None, (500, "Could not write file.")
+            if method == "wp.newPost":
+                return None, (401, "Sorry, you are not allowed to post on this site.")
+            if method in ("wp.getUsers", "wp.getAuthors"):
+                return [{"user_id": "1", "user_login": "copperwick", "display_name": "Copperwick"},
+                        {"user_id": "2", "user_login": "shopmanager", "display_name": "Shop Manager"}], None
+            if method in ("wp.getProfile", "wp.getUser", "blogger.getUserInfo"):
+                return {"user_id": "1", "username": clean(user, 60), "roles": ["administrator"]}, None
+            if method == "wp.getOptions":
+                return {"software_version": {"desc": "Software Version", "readonly": True, "value": cfg.wp_version}}, None
+            if method not in XMLRPC_BLOGS:
+                return [], None
             return [{"isAdmin": True, "url": cfg.site_url + "/", "blogid": "1", "blogName": cfg.shop_name,
                      "xmlrpc": cfg.site_url + "/xmlrpc.php"}], None
         if method == "system.listMethods":
-            return ["system.multicall", "system.listMethods", "wp.getUsersBlogs", "wp.getProfile",
-                    "wp.uploadFile", "pingback.ping", "demo.sayHello"], None
+            return ["system.multicall", "system.listMethods", *sorted(XMLRPC_LOGINS), "pingback.ping",
+                    "demo.sayHello"], None
         if method == "demo.sayHello":
             return "Hello!", None
         if method == "pingback.ping":
@@ -594,7 +638,7 @@ def create_app(cfg=None):
         if request.method == "GET":
             return Response("XML-RPC server accepts POST requests only.", mimetype="text/plain")
         try:
-            root = SafeET.fromstring(request.get_data(cache=True))
+            root = SafeET.fromstring(request.get_data(cache=True).lstrip())   # like WordPress
             method = root.findtext("methodName") or ""
             params = param_values(root)
         except Exception:
