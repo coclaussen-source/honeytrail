@@ -60,7 +60,7 @@ function explainTerms() {
     box.style.top = window.scrollY + (r.bottom + h + 16 > window.innerHeight ? r.top - h - 8 : r.bottom + 8) + "px";
     open = btn; btn.setAttribute("aria-expanded", "true");
   });
-  document.addEventListener("keydown", e => { 
+  document.addEventListener("keydown", e => {
     if (e.key === "Escape") close();
     if ((e.key === "Enter" || e.key === " ") && e.target.matches(".term")) { e.preventDefault(); e.target.click(); }
   });
