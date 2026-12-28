@@ -194,6 +194,12 @@ h3 { font-size: 15px; font-weight: 600; margin: 20px 0 6px; }
 .sample dt { font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
 .sample dd { color: var(--text-secondary); }
 @media (max-width: 900px) { .baits { grid-template-columns: 1fr; } }
+/* Side by side, the three boxes share rows, so matching headings line up however long the text is. */
+@media (min-width: 901px) {
+  .baits { row-gap: 0; }
+  .baits article { display: grid; grid-template-rows: subgrid; grid-row: span 7; }
+  .baits dl { display: grid; grid-template-rows: subgrid; grid-row: span 4; margin-top: 2px; }
+}
 @media (max-width: 620px) { .sample { grid-template-columns: 1fr; } .sample dt { padding-bottom: 0; } .sample dd { padding-top: 0; } }
 .barlist .why { grid-column: 1 / -1; font-size: 12px; color: var(--text-secondary); margin-bottom: 2px; }
 #trail-table .toggle { margin: 10px 0; }
