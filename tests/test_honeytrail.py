@@ -496,6 +496,14 @@ def test_dashboard_never_uses_html_sinks():
     assert "<script>" not in html, "no inline script"
 
 
+def test_dashboard_dotted_words_all_have_a_meaning():
+    js = open(os.path.join(ROOT, "dashboard", "app.js")).read()
+    html = open(os.path.join(ROOT, "dashboard", "index.html")).read()
+    meanings = set(re.findall(r"^  (\w+): \[", js.split("const TERMS = {")[1].split("\n};")[0], re.M))
+    used = set(re.findall(r'data-term="(\w+)"', html)) | (set(re.findall(r"\[\[(\w+)\|", js)))
+    assert used and used <= meanings, used - meanings
+
+
 def test_cloudformation_template_lints():
     r = subprocess.run(["cfn-lint", os.path.join(ROOT, "infra", "honeytrail.yaml")], capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
