@@ -55,6 +55,9 @@ def wanted(path, techniques):
 
 ACTION_GOAL = {a: goal for goal, names in AWS_GOALS.items() for a in names.split()}
 OTHER_AWS = "Something else"
+# AWS logs some Lambda actions with the API's date on the end, like
+# ListFunctions20150331 or GetFunction20150331v2.
+_API_DATE = re.compile(r"20\d{6}(v\d+)?$")
 
 SSH_GOALS = [(label, re.compile(rx, re.I)) for label, rx in (
     ("Install a program", r"\bscp\s+-t\b|\b(wget|curl|tftp|ftpget)\b"),
@@ -103,6 +106,7 @@ class Intent:
         if not actions:
             self.unrecorded.add(ip)
         for a in actions:
+            a = _API_DATE.sub("", a)
             self.key_ips.add(ip)
             g = self.aws[ACTION_GOAL.get(a, OTHER_AWS)]
             g["ips"].add(ip)

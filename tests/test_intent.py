@@ -21,6 +21,16 @@ def test_actions_survive_a_long_user_agent_and_old_records():
     assert recorded_actions({"src": "copied from Canarytokens alerts"}) == []
 
 
+def test_aws_action_names_with_an_api_date():
+    i = Intent()
+    for ip, action in (("a", "ListFunctions20150331"), ("b", "ListFunctions"), ("c", "MadeUp20150331v2")):
+        i.key_use(ip, {"canary_actions": [action]})
+    assert i.result()["aws_key"] == [
+        {"label": "Look for stored data or secrets", "n": 2, "uses": 2, "actions": ["ListFunctions"]},
+        {"label": "Something else", "n": 1, "uses": 1, "actions": []}]
+    assert i.goals_for("a") == ["Look for stored data or secrets"]
+
+
 def test_ssh_goals():
     i = Intent()
     for ip, cmd in (("a", "ps | grep '[Mm]iner'"), ("a", "ls -la ~/.local/share/TelegramDesktop/tdata /dev/ttyGSM*"),
