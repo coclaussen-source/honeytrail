@@ -25,11 +25,11 @@ function svg(tag, attrs) {
 const TERMS = {
   ip: ["IP address", "The number a device or server uses on the internet. One person can use many, and many people can share one, so it is only a rough count of visitors."],
   request: ["Request", "One ask sent to the website, such as opening a page or trying a login. One visitor can send thousands."],
-  bot: ["Bot", "A program that does something automatically. These ones search the internet for websites to break into."],
+  bot: ["Bot", "A program that does something automatically. Many of the ones here search the internet for websites to break into."],
   botnet: ["Botnet", "Many hacked devices controlled by one person or group."],
   ssh: ["SSH", "The normal way to log in to a server from far away and type commands on it."],
   vpn: ["VPN", "A service that sends your traffic through another computer, so you seem to be somewhere else."],
-  server: ["Rented server", "A computer in a data center that anyone can rent by the hour or month. Attackers use them to run bots and hide where they are."],
+  server: ["Rented server", "A computer in a data center that anyone can rent by the hour or month. Attackers often use them to run bots and hide where they are."],
   cloud: ["Cloud", "Computers and storage you rent over the internet instead of owning them."],
 };
 // Adds our own text to a node, turning [[ip|IPs]] into a dotted word. Never pass
@@ -115,7 +115,7 @@ function flood(s) {
     "Each full list holds " + fmt.format(m.people_per_download || 0) + " people who exist nowhere else.", !people);
   const rest = [
     box("Settings files stolen", t.config_files_taken || 0, "The file where a website keeps its passwords. Ours holds fake ones, plus a fake Amazon key."),
-    box("Times thieves tried the fake Amazon key", uses, uses ? "They hoped it would open the shop's Amazon cloud account. At least this many tries, from " + fmt.format(t.decoy_key_users || 0) + (t.decoy_key_users === 1 ? " [[ip|IP address]]." : " [[ip|IP addresses]].") : "Nobody has tried it yet."),
+    box("Times thieves tried the fake Amazon key", uses, uses ? "A real one could open the shop's Amazon cloud account. At least this many tries, from " + fmt.format(t.decoy_key_users || 0) + (t.decoy_key_users === 1 ? " [[ip|IP address]]." : " [[ip|IP addresses]].") : "Nobody has tried it yet."),
   ];
   // The flood leads as soon as it has something to show.
   root.append(...(people ? [flooded, ...rest] : [...rest, flooded]));
@@ -133,7 +133,7 @@ function learned(s) {
   }
   const lists = t.people_files_started || 0, configs = t.config_files_taken || 0;
   if (configs > lists) {
-    out.push(["So far, they want passwords more than customers.", fmt.format(configs) + " settings files stolen, " + fmt.format(lists) +
+    out.push(["So far, they take settings files more than customer lists.", fmt.format(configs) + " settings files stolen, " + fmt.format(lists) +
       (lists === 1 ? " customer list" : " customer lists") + ". We made the customer lists easier to find and steal on December 23 and 24, so this could change."]);
   }
   const rented = (r.usage_types || []).find(u => u.label === "Data Center/Web Hosting/Transit");
@@ -535,7 +535,7 @@ function trackers(s) {
   const charts = document.getElementById("trail-charts");
   const shown = (aims.aws_key_ips || 0), hidden = aims.aws_key_ips_unrecorded || 0;
   charts.append(
-    barList("What they wanted with the Amazon key", shown ? "Known for " + fmt.format(shown) + " of " + fmt.format(shown + hidden) + " [[ip|IPs]]. For the rest, only the time and place were recorded. One IP can want several things." : null,
+    barList("What they likely wanted with the Amazon key", shown ? "Known for " + fmt.format(shown) + " of " + fmt.format(shown + hidden) + " [[ip|IPs]]. For the rest, only the time and place were recorded. One IP can want several things." : null,
       withWhy(aims.aws_key || []), { unit: " IPs", empty: "No recorded actions yet." }),
     barList("Where the stolen data was used", "Tries per country. Often the location of a [[server|rented server]] or [[vpn|VPN]], not the person.", places.slice(0, 8).map(p => ({ label: p.label, n: p.n, ips: p.hits })),
       { unit: " tries", empty: "Not used anywhere yet." }));
@@ -543,7 +543,7 @@ function trackers(s) {
   if (!rows.length) return;
   const root = document.getElementById("trail-table"), scroll = el("div", { class: "table-view tall" }), table = el("table", { class: "stack" }), head = el("tr", { class: "head" });
   const timed = rows.some(r => r.hours_after_theft !== undefined);
-  for (const [h, c] of [["When"], ["What they used"], ["From"], ["Tries", "num"], ["What they wanted"], ...(timed ? [["Time since theft"]] : []), ["How sure"]]) head.appendChild(el("th", c ? { class: c } : {}, h));
+  for (const [h, c] of [["When"], ["What they used"], ["From"], ["Tries", "num"], ["Likely goal"], ...(timed ? [["Time since theft"]] : []), ["How sure"]]) head.appendChild(el("th", c ? { class: c } : {}, h));
   table.appendChild(head);
   const FIRST = 8, extra = [];
   for (const [n, r] of rows.entries()) {

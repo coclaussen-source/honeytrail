@@ -23,7 +23,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <!-- Raise v when style.css or app.js changes, so no browser mixes old and new files. -->
 <meta name="color-scheme" content="dark">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <div class="viz-root">
@@ -31,11 +31,11 @@
     <div>
       <h1>Honeytrail</h1>
       <p class="mission">Give data thieves so many fake people that they can't trust what they steal. Then follow where it goes.</p>
-      <p class="lede">When a real shop is hacked, its customers' details get sold and used for scams. Honeytrail gives thieves a fake shop to rob instead. It looks easy to hack, but every customer, password and key inside is made up.</p>
+      <p class="lede">When a real shop is hacked, its customers' details are often sold and used for scams. Honeytrail gives thieves a fake shop to rob instead. It looks easy to hack, but every customer, password and key inside is made up.</p>
       <ul class="goals">
-        <li><strong>Flood them.</strong> Every stolen customer list holds up to 10,000 brand-new fake people, so thieves waste time on people who don't exist.</li>
-        <li><strong>Follow them.</strong> Everything they take has a tracker hidden in it, so we can see when and where it gets used.</li>
-        <li><strong>Share it.</strong> This page shows the live results, so anyone can see what happens to data after it's stolen.</li>
+        <li><strong>Flood them.</strong> Every stolen customer list holds up to 10,000 brand-new fake people, so thieves can waste time on people who don't exist.</li>
+        <li><strong>Follow them.</strong> Everything they take has a tracker hidden in it, so we can often see when and where it gets used.</li>
+        <li><strong>Share it.</strong> This page shows the live results, so anyone can see what can happen to data after it's stolen.</li>
       </ul>
       <p class="byline">Built by <strong>Casey Claussen</strong>
         <a class="btn" href="https://github.com/coclaussen-source/honeytrail">See the code on GitHub</a>
@@ -66,7 +66,7 @@
         <p>Names, emails, home addresses and phone numbers, like any online shop would have.</p>
         <dl>
           <dt>Why thieves want it</dt><dd>Lists like this are often sold and used for scams.</dd>
-          <dt>The trick</dt><dd>Nobody on it is real. Some email addresses are in only one copy, so mail sent to them shows which copy was used.</dd>
+          <dt>The trick</dt><dd>Nobody on it is real. Almost every email address is in only one copy, so mail sent to it shows which copy was used.</dd>
         </dl>
       </article>
       <article>
@@ -75,7 +75,7 @@
         <p>Where a website keeps its own passwords. It should never be public. This shop leaves it out on purpose.</p>
         <dl>
           <dt>Why thieves want it</dt><dd>One file can unlock the whole shop.</dd>
-          <dt>The trick</dt><dd>Each stolen copy has its own fake passwords. If one gets used, we know which copy it came from.</dd>
+          <dt>The trick</dt><dd>Each stolen copy has its own fake passwords. If one is tried on our fake shop or server, we know which copy it came from.</dd>
         </dl>
       </article>
       <article>
@@ -108,7 +108,7 @@
 
   <section class="card" id="trail" aria-labelledby="trail-h">
     <div class="card-head"><h2 id="trail-h" class="big">What happened to the stolen data?</h2>
-      <p class="note">When a thief uses something they stole, it shows up here.</p></div>
+      <p class="note">When we catch a thief using something they stole, it shows up here.</p></div>
     <p class="story" id="trail-story"></p>
     <div class="charts-2" id="trail-charts"></div>
     <div id="trail-table"></div>
@@ -117,7 +117,7 @@
   <section class="grid-2" id="who"></section>
 
   <section class="card">
-    <div class="card-head"><h2>Where requests come from</h2><p class="note">Locations are rounded to about 10 km. Most are <span role="button" tabindex="0" class="term" data-term="vpn">VPNs</span> and <span role="button" tabindex="0" class="term" data-term="server">rented servers</span>, so a dot is not where a person sits.</p></div>
+    <div class="card-head"><h2>Where requests come from</h2><p class="note">Locations are rounded to about 10 km. Many are <span role="button" tabindex="0" class="term" data-term="vpn">VPNs</span> and <span role="button" tabindex="0" class="term" data-term="server">rented servers</span>, so a dot usually isn't where a person sits.</p></div>
     <div class="map-wrap" id="map"></div>
   </section>
 
@@ -138,7 +138,7 @@
       <div id="campaigns"></div>
     </div>
     <div class="card">
-      <div class="card-head"><h2>Did the fake people get spam?</h2><p class="note">Stolen addresses are compared with secret ones we never published. If the stolen ones get more mail, thieves are using the list.</p></div>
+      <div class="card-head"><h2>Did the fake people get spam?</h2><p class="note">Stolen addresses are compared with secret ones we never published. If the stolen ones get clearly more mail, thieves are probably using the list.</p></div>
       <div id="mail"></div>
     </div>
   </section>
@@ -160,13 +160,13 @@
 
   <footer class="foot">
     <p>Inspired by Sogen Handa's art piece <em>leakrash #2611</em>, a weak WordPress site filled with 600 million fake records to make stolen data worth less. Honeytrail is a separate project that measures whether data like that gets used.</p>
-    <p>How this is counted: IP addresses are never published. A page path appears only after at least <span id="m-path">3</span> different IPs requested it; a username or password only after <span id="m-cred">5</span>; an SSH command or download host only after <span id="m-cmd">3</span>. Since the evening of December 24, 2026 (US Eastern), the shop counts kinds of remote login attempts it used to miss, so login attempts before and after that can't be compared directly. Web addresses and IPs inside commands are made unclickable (hxxp, [.]). Passwords appear only if they are on a common-password list or were planted by the honeypot. &quot;What they were after&quot; and similar charts use fixed labels, so they can include something only one IP did. They show what an action is commonly used for, not proof of a motive. Attack labels use MITRE ATT&amp;CK and are best-effort.</p>
+    <p>How this is counted: IP addresses are never published. A page path appears only after at least <span id="m-path">3</span> different IPs requested it; a username or password only after <span id="m-cred">5</span>; an SSH command or download host only after <span id="m-cmd">3</span>. Since the evening of December 24, 2026 (US Eastern), the shop counts kinds of remote login attempts it used to miss, so login attempts before and after that can't be compared directly. Web addresses and IPs inside commands are made unclickable (hxxp, [.]). Passwords appear only if they are on a common-password list or were planted by the honeypot. &quot;What visitors were after&quot; and similar charts use fixed labels, so they can include something only one IP did. They show what an action is commonly used for, not proof of a motive. Attack labels use MITRE ATT&amp;CK and are best-effort.</p>
     <p>All data on the honeypot is fabricated. Email addresses use domains owned by this project, phone numbers use the 555-01XX range reserved for fiction, and there are no SSNs or card numbers.</p>
     <p>This product includes GeoLite2 data created by MaxMind, available from <a href="https://www.maxmind.com">https://www.maxmind.com</a>.</p>
   </footer>
   <div class="tooltip explain" id="explain" role="status" hidden></div>
   <div class="tooltip" id="tooltip" role="status" hidden></div>
 </div>
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>
