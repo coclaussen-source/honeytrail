@@ -23,7 +23,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <!-- Raise v when style.css or app.js changes, so no browser mixes old and new files. -->
 <meta name="color-scheme" content="dark">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <div class="viz-root">
@@ -46,7 +46,58 @@
   <p class="banner" id="demo-banner" hidden>Demo data: these numbers are simulated to preview the layout. They are not real results.</p>
   <p class="banner" id="error-banner" hidden>Could not load the latest numbers.</p>
 
+  <nav class="jump" aria-label="Jump to a section">
+    <a href="#bait">What's the bait?</a>
+    <a href="#trail">Where stolen data went</a>
+    <a href="#who">Who they are</a>
+    <a href="#how">How they attack</a>
+    <a href="#ssh">The fake server</a>
+  </nav>
+
   <section class="card flood" id="flood" aria-label="Headline results"></section>
+
+  <section class="card" id="bait" aria-labelledby="bait-h">
+    <div class="card-head"><h2 id="bait-h" class="big">What are they stealing?</h2>
+      <p class="note">Three kinds of bait. All of it is fake. Tap any <span class="term-demo">dotted word</span> on this page to see what it means.</p></div>
+    <div class="baits">
+      <article>
+        <h3>The settings file</h3>
+        <p class="aka">Also called a config file</p>
+        <p>Where a website keeps its own passwords. It should never be public. This shop leaves it out on purpose.</p>
+        <dl>
+          <dt>Why thieves want it</dt><dd>One file can unlock the whole shop.</dd>
+          <dt>The trick</dt><dd>Each stolen copy has its own fake passwords. If one gets used, we know which copy it came from.</dd>
+        </dl>
+      </article>
+      <article>
+        <h3>The Amazon key</h3>
+        <p class="aka">Also called an AWS key</p>
+        <p>AWS is Amazon's <span role="button" tabindex="0" class="term" data-term="cloud">cloud</span>, where businesses rent computers. The key is the login a program uses to get in. It has nothing to do with Amazon shopping.</p>
+        <dl>
+          <dt>Why thieves want it</dt><dd>With a real key, they could send spam or run computers while the owner gets the bill.</dd>
+          <dt>The trick</dt><dd>This key opens nothing, but trying it sets off an alert that tells us when and where.</dd>
+        </dl>
+      </article>
+      <article>
+        <h3>The customer list</h3>
+        <p class="aka">Also called a database backup or export</p>
+        <p>Names, emails, home addresses and phone numbers, like any online shop would have.</p>
+        <dl>
+          <dt>Why thieves want it</dt><dd>Lists like this get sold and used for scams.</dd>
+          <dt>The trick</dt><dd>Nobody on it is real. Some email addresses are in only one copy, so mail sent to them shows which copy was used.</dd>
+        </dl>
+      </article>
+    </div>
+    <h3>What a stolen settings file looks like</h3>
+    <p class="note">A shortened example. The dots stand in for the fake passwords.</p>
+    <dl class="sample">
+      <dt>DB_PASSWORD=••••••••</dt><dd>Password for the customer database</dd>
+      <dt>SMTP_PASSWORD=••••••••</dt><dd>Password for the shop's email</dd>
+      <dt>AWS_ACCESS_KEY_ID=AKIA••••••••</dt><dd>The Amazon key: the username half</dd>
+      <dt>AWS_SECRET_ACCESS_KEY=••••••••</dt><dd>The Amazon key: the password half</dd>
+      <dt>CUSTOMER_EXPORT_URL=https://…</dt><dd>Link to the customer list</dd>
+    </dl>
+  </section>
 
   <section class="card" id="learned-card" aria-labelledby="learned-h" hidden>
     <h2 id="learned-h" class="big">What we've learned so far</h2>
@@ -55,9 +106,9 @@
 
   <section class="kpis" id="kpis" aria-label="Headline numbers"></section>
 
-  <section class="card" aria-labelledby="trail-h">
-    <div class="card-head"><h2 id="trail-h" class="big">Following the stolen data</h2>
-      <p class="note">Every stolen file is bait with something traceable inside. When a thief uses it, it shows up here.</p></div>
+  <section class="card" id="trail" aria-labelledby="trail-h">
+    <div class="card-head"><h2 id="trail-h" class="big">What happened to the stolen data?</h2>
+      <p class="note">When a thief uses something they stole, it shows up here.</p></div>
     <p class="story" id="trail-story"></p>
     <div class="charts-2" id="trail-charts"></div>
     <div id="trail-table"></div>
@@ -66,24 +117,24 @@
   <section class="grid-2" id="who"></section>
 
   <section class="card">
-    <div class="card-head"><h2>Where requests come from</h2><p class="note">Locations are rounded to about 10 km. Most are VPNs, proxies and rented servers, not where a person sits.</p></div>
+    <div class="card-head"><h2>Where requests come from</h2><p class="note">Locations are rounded to about 10 km. Most are <span role="button" tabindex="0" class="term" data-term="vpn">VPNs</span> and <span role="button" tabindex="0" class="term" data-term="server">rented servers</span>, so a dot is not where a person sits.</p></div>
     <div class="map-wrap" id="map"></div>
   </section>
 
   <section class="card">
     <div class="card-head">
-      <h2>Requests per hour</h2>
+      <h2><span role="button" tabindex="0" class="term" data-term="request">Requests</span> per hour</h2>
       <button type="button" class="toggle" id="hourly-toggle" aria-pressed="false">Show table</button>
     </div>
     <div class="chart" id="hourly"></div>
     <div class="table-view" id="hourly-table" hidden></div>
   </section>
 
-  <section class="grid-2" id="lists"></section>
+  <section class="grid-2" id="how"></section>
 
   <section class="grid-2">
     <div class="card">
-      <div class="card-head"><h2>Groups working together</h2><p class="note">3 or more IPs that did the exact same steps in the same order. That usually means one script or one botnet.</p></div>
+      <div class="card-head"><h2>Groups working together</h2><p class="note">3 or more <span role="button" tabindex="0" class="term" data-term="ip">IPs</span> that did the exact same steps in the same order. That usually means one person's program, or one <span role="button" tabindex="0" class="term" data-term="botnet">botnet</span>.</p></div>
       <div id="campaigns"></div>
     </div>
     <div class="card">
@@ -92,17 +143,17 @@
     </div>
   </section>
 
-  <section class="ssh-section" aria-labelledby="ssh-h">
+  <section class="ssh-section" id="ssh" aria-labelledby="ssh-h">
     <div class="section-head">
-      <h2 id="ssh-h">The fake SSH server</h2>
-      <p class="note">Port 22 runs Cowrie, a fake Linux shell. Bots that log in get a pretend machine: nothing they type runs, and nothing they download can reach the internet.</p>
+      <h2 id="ssh-h">The fake server</h2>
+      <p class="note">Besides the shop, there is a pretend computer to break into. <span role="button" tabindex="0" class="term" data-term="bot">Bots</span> log in over <span role="button" tabindex="0" class="term" data-term="ssh">SSH</span> and type commands, but nothing they type runs, and it can't download anything from the internet. It is built with Cowrie, a free honeypot tool.</p>
     </div>
     <div class="kpis" id="ssh-kpis"></div>
     <div class="grid-2" id="ssh-lists"></div>
   </section>
 
   <details class="more">
-    <summary class="btn">More details</summary>
+    <summary class="btn">Show technical details</summary>
     <div class="grid-2" id="more-lists"></div>
     <p class="note waiting" id="more-waiting"></p>
   </details>
@@ -113,8 +164,9 @@
     <p>All data on the honeypot is fabricated. Email addresses use domains owned by this project, phone numbers use the 555-01XX range reserved for fiction, and there are no SSNs or card numbers.</p>
     <p>This product includes GeoLite2 data created by MaxMind, available from <a href="https://www.maxmind.com">https://www.maxmind.com</a>.</p>
   </footer>
+  <div class="tooltip explain" id="explain" role="status" hidden></div>
   <div class="tooltip" id="tooltip" role="status" hidden></div>
 </div>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

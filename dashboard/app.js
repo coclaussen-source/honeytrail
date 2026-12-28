@@ -21,6 +21,52 @@ function svg(tag, attrs) {
   for (const [k, v] of Object.entries(attrs || {})) node.setAttribute(k, String(v));
   return node;
 }
+// Plain meanings for the dotted words. Tap one to read it.
+const TERMS = {
+  ip: ["IP address", "The number a device or server uses on the internet. One person can use many, and many people can share one, so it is only a rough count of visitors."],
+  request: ["Request", "One ask sent to the website, such as opening a page or trying a login. One visitor can send thousands."],
+  bot: ["Bot", "A program that does something automatically. These ones search the internet for websites to break into."],
+  botnet: ["Botnet", "Many hacked devices controlled by one person or group."],
+  ssh: ["SSH", "The normal way to log in to a server from far away and type commands on it."],
+  vpn: ["VPN", "A service that sends your traffic through another computer, so you seem to be somewhere else."],
+  server: ["Rented server", "A computer in a data center that anyone can rent by the hour or month. Attackers use them to run bots and hide where they are."],
+  cloud: ["Cloud", "Computers and storage you rent over the internet instead of owning them."],
+};
+// Adds our own text to a node, turning [[ip|IPs]] into a dotted word. Never pass
+// it anything from stats.json except numbers.
+function rich(node, text) {
+  text.split(/\[\[(\w+\|[^\]]+)\]\]/).forEach((part, i) => {
+    if (i % 2 === 0) { if (part) node.append(part); return; }
+    const [key, word] = part.split("|");
+    node.appendChild(el("span", { role: "button", tabindex: "0", class: "term", "data-term": key }, word));
+  });
+  return node;
+}
+function explainTerms() {
+  const box = document.getElementById("explain");
+  let open = null;
+  const close = () => { box.hidden = true; if (open) open.setAttribute("aria-expanded", "false"); open = null; };
+  document.addEventListener("click", e => {
+    const btn = e.target.closest(".term"), was = open;
+    if (box.contains(e.target)) return;
+    close();
+    if (!btn || btn === was) return;
+    const [title, text] = TERMS[btn.dataset.term];
+    clear(box);
+    box.append(el("strong", {}, title), el("div", {}, text));
+    box.hidden = false; hideTip();
+    const r = btn.getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight;
+    box.style.left = window.scrollX + Math.max(8, Math.min(r.left, document.documentElement.clientWidth - w - 8)) + "px";
+    box.style.top = window.scrollY + (r.bottom + h + 16 > window.innerHeight ? r.top - h - 8 : r.bottom + 8) + "px";
+    open = btn; btn.setAttribute("aria-expanded", "true");
+  });
+  document.addEventListener("keydown", e => { 
+    if (e.key === "Escape") close();
+    if ((e.key === "Enter" || e.key === " ") && e.target.matches(".term")) { e.preventDefault(); e.target.click(); }
+  });
+  let width = window.innerWidth;   // phones also fire resize when the address bar hides
+  window.addEventListener("resize", () => { if (window.innerWidth !== width) { width = window.innerWidth; close(); } });
+}
 function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
 
 function showTip(evt, title, lines) {
@@ -51,13 +97,16 @@ function duration(mins) {
   return (mins / 1440).toFixed(1) + " days";
 }
 
+// Some times since a theft are rounded to a tenth of an hour, so 0 means under 3 minutes.
+function sinceTheft(hours) { return hours * 60 < 3 ? "under 3 min" : duration(hours * 60); }
+
 // --- KPI row ------------------------------------------------------------------
 function flood(s) {
   const t = s.totals, m = s.method, root = document.getElementById("flood");
   const uses = t.decoy_key_uses || 0, people = t.fake_people_released || 0;
   const box = (title, n, sub, small) => {
     const d = el("div", small ? { class: "small" } : {});
-    d.append(el("h2", {}, title), el("div", { class: "flood-n" }, fmt.format(n)), el("p", { class: "note" }, sub));
+    d.append(el("h2", {}, title), el("div", { class: "flood-n" }, fmt.format(n)), rich(el("p", { class: "note" }), sub));
     return d;
   };
   const files = (t.people_files_completed || 0) + (t.people_files_partial || 0);
@@ -65,8 +114,8 @@ function flood(s) {
     (people ? "In " + fmt.format(files) + (files === 1 ? " stolen list. " : " stolen lists. ") : "No customer list stolen yet. ") +
     "Each full list holds " + fmt.format(m.people_per_download || 0) + " people who exist nowhere else.", !people);
   const rest = [
-    box("Config files stolen", t.config_files_taken || 0, "Each one holds planted passwords and a fake Amazon key."),
-    box("Tries with the fake Amazon key", uses, uses ? "At least this many, from " + fmt.format(t.decoy_key_users || 0) + (t.decoy_key_users === 1 ? " IP." : " IPs.") : "Nobody has tried it yet."),
+    box("Settings files stolen", t.config_files_taken || 0, "The file where a website keeps its passwords. Ours holds fake ones, plus a fake Amazon key."),
+    box("Times thieves tried the fake Amazon key", uses, uses ? "They hoped it would open the shop's Amazon cloud account. At least this many tries, from " + fmt.format(t.decoy_key_users || 0) + (t.decoy_key_users === 1 ? " [[ip|IP address]]." : " [[ip|IP addresses]].") : "Nobody has tried it yet."),
   ];
   // The flood leads as soon as it has something to show.
   root.append(...(people ? [flooded, ...rest] : [...rest, flooded]));
@@ -77,35 +126,38 @@ function flood(s) {
 function learned(s) {
   const t = s.totals, x = s.trackers || {}, r = s.reputation || {}, out = [];
   if (typeof x.fastest_hours === "number") {
-    out.push(["Stolen data can be used fast.", "One thief tried the fake Amazon key " + duration(x.fastest_hours * 60) + " after stealing it."]);
+    // The fastest use can be any kind of bait, so name the one it really was.
+    const first = (x.recent || []).find(r => r.hours_after_theft === x.fastest_hours), kind = first ? first.tracker : "";
+    const what = kind === "aws_canary_key_used" ? "the fake Amazon key" : /^planted_secret/.test(kind) ? "a password from a settings file" : "something they stole";
+    out.push(["Stolen data can be used fast.", "One thief tried " + what + " " + sinceTheft(x.fastest_hours) + " after stealing it."]);
   }
   const lists = t.people_files_started || 0, configs = t.config_files_taken || 0;
   if (configs > lists) {
-    out.push(["So far, they want passwords more than customers.", fmt.format(configs) + " config files stolen, " + fmt.format(lists) +
+    out.push(["So far, they want passwords more than customers.", fmt.format(configs) + " settings files stolen, " + fmt.format(lists) +
       (lists === 1 ? " customer list" : " customer lists") + ". We made the customer lists easier to find and steal on December 23 and 24, so this could change."]);
   }
   const rented = (r.usage_types || []).find(u => u.label === "Data Center/Web Hosting/Transit");
   if (rented && r.checked && rented.n / r.checked > 0.5) {
-    out.push(["Most visitors are probably bots.", Math.round(rented.n / r.checked * 100) + "% of the IPs we checked are rented servers, not homes or phones."]);
+    out.push(["Most visitors are probably bots.", Math.round(rented.n / r.checked * 100) + "% of the [[ip|IPs]] we checked are [[server|rented servers]], not homes or phones."]);
   }
   if (!out.length) return;
   const root = document.getElementById("learned");
-  for (const [head, text] of out) { const li = el("li"); li.append(el("strong", {}, head), el("span", {}, text)); root.appendChild(li); }
+  for (const [head, text] of out) { const li = el("li"); li.append(el("strong", {}, head), rich(el("span"), text)); root.appendChild(li); }
   document.getElementById("learned-card").hidden = false;
 }
 
 function kpis(s) {
   const t = s.totals, root = document.getElementById("kpis");
   const tiles = [
-    ["Requests", fmt.format(t.requests), fmt.format(t.unique_ips) + " different IPs"],
-    ["Countries", fmt.format(t.countries), "by IP location"],
-    ["Login attempts", fmt.format(t.login_attempts), fmt.format(t.fake_logins_succeeded) + " got into the fake admin"],
+    ["[[request|Requests]]", fmt.format(t.requests), "from " + fmt.format(t.unique_ips) + " different [[ip|IPs]]"],
+    ["Countries", fmt.format(t.countries), "where the IPs are"],
+    ["Login attempts", fmt.format(t.login_attempts), fmt.format(t.fake_logins_succeeded) + " got into the fake shop's admin page"],
     ["Caught using stolen data", fmt.format(t.tracker_hits), "different IPs or emails"],
-    ["First request after launch", duration(t.minutes_to_first_request), "time until anyone found it"],
+    ["Time until someone found it", duration(t.minutes_to_first_request), "after the shop went online"],
   ];
   for (const [label, value, sub] of tiles) {
     const k = el("div", { class: "kpi" });
-    k.append(el("div", { class: "label" }, label), el("div", { class: "value" }, value), el("div", { class: "sub" }, sub));
+    k.append(rich(el("div", { class: "label" }), label), el("div", { class: "value" }, value), rich(el("div", { class: "sub" }), sub));
     root.appendChild(k);
   }
 }
@@ -228,7 +280,7 @@ function barList(title, note, rows, opts) {
   const card = el("div", { class: "card" });
   const head = el("div", { class: "card-head" });
   head.appendChild(el("h2", {}, title));
-  if (note) head.appendChild(el("p", { class: "note" }, note));
+  if (note) head.appendChild(rich(el("p", { class: "note" }), note));
   card.appendChild(head);
   if (!rows.length) { card.appendChild(el("p", { class: "empty" }, opts.empty || "Nothing to show yet.")); return card; }
   const max = Math.max(...rows.map(r => r.n));
@@ -238,6 +290,7 @@ function barList(title, note, rows, opts) {
     const name = el("span", { class: "name" + (opts.mono ? " mono" : ""), title: r.raw || r.label }, r.label);
     if (r.raw) name.appendChild(el("span", { class: "raw" }, r.raw));
     li.append(name, el("span", { class: "val" }, fmt.format(r.n) + (r.share ? " (" + r.share + ")" : "")));
+    if (r.why) li.appendChild(el("span", { class: "why" }, r.why));
     const track = el("div", { class: "track" }), fill = el("div", { class: "fill" });
     fill.style.width = Math.max(2, (r.n / max) * 100) + "%";
     track.appendChild(fill);
@@ -263,7 +316,7 @@ function addCharts(rootId, charts) {
 // --- Donut: only for splits of one whole into a few parts -------------------------
 function donut(title, note, rows, unit) {
   const card = el("div", { class: "card" }), head = el("div", { class: "card-head" });
-  head.append(el("h2", {}, title), el("p", { class: "note" }, note));
+  head.append(el("h2", {}, title), rich(el("p", { class: "note" }), note));
   card.appendChild(head);
   const total = rows.reduce((a, r) => a + r.n, 0);
   if (!total) { card.appendChild(el("p", { class: "empty" }, "Nothing to show yet.")); return card; }
@@ -295,6 +348,25 @@ function donut(title, note, rows, unit) {
   card.appendChild(wrap);
   return card;
 }
+
+// Why an intruder would want each thing. Keys match the labels in stats/intent.py.
+const WHY_TEXT = {
+  "Send email or texts": "To send spam or scam messages in the shop's name",
+  "Take over the account": "To add their own login so they can come back",
+  "Check whether the key works": "Like trying a found key in the door",
+  "Find or start servers": "To run their own programs on someone else's bill",
+  "Use paid AI models": "To use AI and leave the owner with the bill",
+  "Look for stored data or secrets": "To find more files and passwords to steal",
+  "Something else": "Actions that don't fit the groups above",
+  "Check what the machine is": "To see if it is worth using",
+  "Install a program": "To put their own software on it",
+  "Delete files or stop programs": "To clean up, or push out other intruders",
+  "Look for Telegram accounts": "To take over someone's chat account",
+  "Look for a modem or SMS gateway": "To send texts from it",
+  "Look for or run crypto miners": "To make digital money with someone else's computer",
+  "Keep access for later": "To leave a way back in",
+};
+const withWhy = rows => rows.map(g => ({ label: g.label, n: g.n, why: WHY_TEXT[g.label] }));
 
 // --- Plain names for raw values. The raw value stays beside or behind them. --------
 const TECH_TEXT = {
@@ -347,9 +419,9 @@ function who(s) {
   const kinds = { "Data Center/Web Hosting/Transit": "Rented servers", "Fixed Line ISP": "Home or office internet", "Mobile ISP": "Phones" };
   const nets = groupBy((r.usage_types || []), l => kinds[l] || "Everything else").sort((a, b) => (a.label === "Everything else") - (b.label === "Everything else"));
   if (!r.checked) return;
-  const card = donut("What kind of internet they use", "What kind of connection each IP uses. Rented servers usually mean bots, not people at home.", nets, "IPs");
+  const card = donut("What kind of internet they use", "What kind of connection each [[ip|IP]] uses. [[server|Rented servers]] usually mean [[bot|bots]], not people at home.", nets, "IPs");
   const known = el("div", { class: "meter-row" });
-  known.append(el("span", {}, "Already reported by others on AbuseIPDB"), el("strong", {}, r.pct_already_reported + "%"));
+  known.append(el("span", {}, "Already reported as abusive by others (AbuseIPDB)"), el("strong", {}, r.pct_already_reported + "%"));
   const track = el("div", { class: "track" }), fill = el("div", { class: "fill" });
   fill.style.width = Math.max(0, Math.min(100, Number(r.pct_already_reported) || 0)) + "%";
   track.appendChild(fill); known.appendChild(track);
@@ -358,10 +430,10 @@ function who(s) {
 }
 
 function lists(s) {
-  addCharts("lists", [
-    ["How they attacked", "Based on MITRE ATT&CK, the standard list of attack methods. Best-effort labels.",
+  addCharts("how", [
+    ["How they attacked", "Best-effort labels. The small codes are ID numbers from MITRE ATT&CK, the list security teams use to name attacks.",
       (s.techniques || []).slice(0, 8).map(t => ({ label: TECH_TEXT[t.id] || t.name, raw: t.id, n: t.n, ips: t.ips })), { unit: " times" }],
-    ["Top countries", "By IP location, which is often a rented server or VPN", (s.countries || []).slice(0, 8).map(c => ({ label: c.name, n: c.n }))],
+    ["Top countries", "Often the location of a [[server|rented server]] or [[vpn|VPN]], not the person", (s.countries || []).slice(0, 8).map(c => ({ label: c.name, n: c.n }))],
   ]);
 }
 
@@ -385,7 +457,7 @@ function more(s) {
 function tiles(root, rows) {
   for (const [label, value, sub] of rows) {
     const k = el("div", { class: "kpi" });
-    k.append(el("div", { class: "label" }, label), el("div", { class: "value" }, value), el("div", { class: "sub" }, sub));
+    k.append(rich(el("div", { class: "label" }), label), el("div", { class: "value" }, value), rich(el("div", { class: "sub" }), sub));
     root.appendChild(k);
   }
 }
@@ -393,16 +465,16 @@ function ssh(s) {
   const x = s.ssh;
   if (!x) return;
   tiles(document.getElementById("ssh-kpis"), [
-    ["SSH connections", fmt.format(x.connections), fmt.format(x.unique_ips) + " different IPs"],
-    ["SSH logins tried", fmt.format(x.login_attempts), fmt.format(x.fake_logins_succeeded) + " let into the fake shell"],
-    ["Commands typed", fmt.format(x.commands), "in " + fmt.format(x.sessions_with_commands) + " sessions"],
+    ["Connections", fmt.format(x.connections), "from " + fmt.format(x.unique_ips) + " different [[ip|IPs]]"],
+    ["Logins tried", fmt.format(x.login_attempts), fmt.format(x.fake_logins_succeeded) + " let in on purpose"],
+    ["Commands typed", fmt.format(x.commands), "in " + fmt.format(x.sessions_with_commands) + " visits"],
     ["Download attempts", fmt.format(x.download_attempts), "all blocked by the firewall"],
-    ["Files uploaded", fmt.format(x.file_uploads), "kept 7 days, hashes kept for good"],
+    ["Files uploaded", fmt.format(x.file_uploads), "saved for study, never run"],
   ]);
   const acts = (s.intent && s.intent.ssh) || [];
   addCharts("ssh-lists", [
-    ["What they did inside", acts.length ? "What " + fmt.format(s.intent.ssh_ips) + (s.intent.ssh_ips === 1 ? " IP" : " IPs") + " did after getting in. One IP can count in several. Nothing they uploaded was run." : null, acts, { unit: " IPs" }],
-    ["Where SSH visitors came from", "By IP location", (x.countries || []).slice(0, 8).map(c => ({ label: c.name, n: c.n })), { unit: " connections" }],
+    ["What they did inside", acts.length ? "What " + fmt.format(s.intent.ssh_ips) + (s.intent.ssh_ips === 1 ? " IP" : " IPs") + " did after getting in. One IP can count in several." : null, withWhy(acts), { unit: " IPs" }],
+    ["Where they connected from", "Often a [[server|rented server]] or [[vpn|VPN]], not the person", (x.countries || []).slice(0, 8).map(c => ({ label: c.name, n: c.n })), { unit: " connections" }],
   ]);
 }
 
@@ -410,7 +482,7 @@ function ssh(s) {
 function campaigns(s) {
   const root = document.getElementById("campaigns");
   const rows = s.campaigns || [];
-  if (!rows.length) { root.appendChild(el("p", { class: "empty" }, "No campaigns yet. It takes 3 IPs doing the same thing.")); return; }
+  if (!rows.length) { root.appendChild(el("p", { class: "empty" }, "No groups yet. It takes 3 IPs doing the same thing.")); return; }
   const max = Math.max(...rows.map(c => c.ips));
   const ul = el("ul", { class: "barlist" });
   for (const c of rows.slice(0, 6)) {
@@ -429,23 +501,23 @@ function campaigns(s) {
 
 // --- Trackers -----------------------------------------------------------------
 const TRACKER_TEXT = {
-  planted_secret_reused: "A password planted in a stolen config file was tried at the login page",
+  planted_secret_reused: "A password planted in a stolen settings file was tried at the login page",
   cracked_canary_password: "A planted customer password was cracked from the stolen database and used",
   canary_password_only: "A planted password was tried with a different username",
   marker_account_used: "An account that existed only in one stolen download was used to log in",
   customer_account_used: "A fake customer's username or email was used to log in",
-  aws_canary_key_used: "The decoy AWS key from a stolen config file was tried on Amazon",
+  aws_canary_key_used: "The decoy AWS key from a stolen settings file was tried on Amazon",
   email_to_marker_address: "Email arrived at an address that existed only in one stolen download",
   email_to_stable_address: "Email arrived at a fake customer's address",
-  planted_secret_reused_ssh: "A password planted in a stolen config file was tried on the SSH server",
+  planted_secret_reused_ssh: "A password planted in a stolen settings file was tried on the SSH server",
   shop_admin_password_on_ssh: "The fake shop admin's password was tried on the SSH server",
   canary_password_on_ssh: "A planted customer password was tried on the SSH server",
 };
 const USED_TEXT = {
-  planted_secret_reused: "Password from a config file, at the shop login", cracked_canary_password: "Cracked customer password",
+  planted_secret_reused: "Password from a settings file, at the shop login", cracked_canary_password: "Cracked customer password",
   canary_password_only: "Customer password, wrong user", marker_account_used: "Fake customer's account", customer_account_used: "Fake customer's name or email",
   aws_canary_key_used: "Fake Amazon key", email_to_marker_address: "Fake customer's email address", email_to_stable_address: "Fake customer's email address",
-  planted_secret_reused_ssh: "Password from a config file, over SSH", shop_admin_password_on_ssh: "Fake shop admin's password, over SSH",
+  planted_secret_reused_ssh: "Password from a settings file, over SSH", shop_admin_password_on_ssh: "Fake shop admin's password, over SSH",
   canary_password_on_ssh: "Customer password, over SSH",
 };
 const CONF_TEXT = { high: "Certain", medium: "Likely", low: "Maybe" };
@@ -463,9 +535,9 @@ function trackers(s) {
   const charts = document.getElementById("trail-charts");
   const shown = (aims.aws_key_ips || 0), hidden = aims.aws_key_ips_unrecorded || 0;
   charts.append(
-    barList("What they wanted with the Amazon key", shown ? "Known for " + fmt.format(shown) + " of " + fmt.format(shown + hidden) + " IPs. For the rest, only the time and place were recorded. One IP can want several things." : null,
-      (aims.aws_key || []).map(g => ({ label: g.label, n: g.n })), { unit: " IPs", empty: "No recorded actions yet." }),
-    barList("Where the stolen data was used", "Tries per country. IP location, often a rented server or VPN.", places.slice(0, 8).map(p => ({ label: p.label, n: p.n, ips: p.hits })),
+    barList("What they wanted with the Amazon key", shown ? "Known for " + fmt.format(shown) + " of " + fmt.format(shown + hidden) + " [[ip|IPs]]. For the rest, only the time and place were recorded. One IP can want several things." : null,
+      withWhy(aims.aws_key || []), { unit: " IPs", empty: "No recorded actions yet." }),
+    barList("Where the stolen data was used", "Tries per country. Often the location of a [[server|rented server]] or [[vpn|VPN]], not the person.", places.slice(0, 8).map(p => ({ label: p.label, n: p.n, ips: p.hits })),
       { unit: " tries", empty: "Not used anywhere yet." }));
 
   if (!rows.length) return;
@@ -473,18 +545,31 @@ function trackers(s) {
   const timed = rows.some(r => r.hours_after_theft !== undefined);
   for (const [h, c] of [["When"], ["What they used"], ["From"], ["Tries", "num"], ["What they wanted"], ...(timed ? [["Time since theft"]] : []), ["How sure"]]) head.appendChild(el("th", c ? { class: c } : {}, h));
   table.appendChild(head);
-  for (const r of rows) {
+  const FIRST = 8, extra = [];
+  for (const [n, r] of rows.entries()) {
     const tr = el("tr"), conf = CONF_TEXT[r.confidence] ? r.confidence : "low", sure = el("td");
     sure.appendChild(el("span", { class: "badge " + conf }, CONF_TEXT[conf]));
     tr.append(el("td", { class: "nowrap" }, r.ts ? ago(r.ts) : "-"), el("td", { title: TRACKER_TEXT[r.tracker] || r.tracker }, USED_TEXT[r.tracker] || r.tracker),
       el("td", {}, r.seen_from || "-"), el("td", { class: "num" }, fmt.format(r.uses || 1)), el("td", {}, r.goals ? r.goals.join(", ") : (r.tracker === "aws_canary_key_used" ? "Not recorded" : "-")));
-    if (timed) tr.appendChild(el("td", { class: "nowrap" }, r.hours_after_theft === undefined ? "-" : duration(r.hours_after_theft * 60)));
+    if (timed) tr.appendChild(el("td", { class: "nowrap" }, r.hours_after_theft === undefined ? "-" : sinceTheft(r.hours_after_theft)));
     tr.appendChild(sure);
     [...tr.children].forEach((td, i) => td.setAttribute("data-label", head.children[i].textContent));
+    if (n >= FIRST) { tr.hidden = true; extra.push(tr); }
     table.appendChild(tr);
   }
   scroll.appendChild(table);
-  root.append(el("h3", {}, "Every time it was used"), scroll,
+  root.append(el("h3", {}, "The latest times it was used"), scroll);
+  if (extra.length) {
+    const btn = el("button", { type: "button", class: "toggle", "aria-expanded": "false" }, "Show all " + rows.length);
+    btn.addEventListener("click", () => {
+      const show = extra[0].hidden;
+      for (const tr of extra) tr.hidden = !show;
+      btn.textContent = show ? "Show fewer" : "Show all " + rows.length;
+      btn.setAttribute("aria-expanded", String(show));
+    });
+    root.appendChild(btn);
+  }
+  root.append(
     el("p", { class: "note" }, "Each row is one IP or one email. Counts are minimums. A time since theft shows only when we can match the use to one exact download."));
 }
 
@@ -509,6 +594,7 @@ function mail(s) {
 
 // --- Boot -----------------------------------------------------------------------
 async function main() {
+  explainTerms();
   let s;
   try {
     let res = await fetch("stats.json", { cache: "no-store" });

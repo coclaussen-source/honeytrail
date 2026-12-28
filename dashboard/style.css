@@ -30,7 +30,7 @@ h2 { font-size: 16px; margin: 0; font-weight: 600; }
 .updated { color: var(--text-secondary); font-size: 13px; white-space: nowrap; margin: 6px 0 0; }
 .banner { background: var(--banner); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; margin: 0 0 16px; font-weight: 600; }
 .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin-bottom: 16px; min-width: 0; }
-.card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
+.card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 16px; flex-wrap: wrap; margin-bottom: 12px; }
 .card-head .note { flex-basis: 100%; }
 .note { color: var(--text-secondary); font-size: 13px; margin: 2px 0 0; }
 
@@ -169,3 +169,32 @@ h3 { font-size: 15px; font-weight: 600; margin: 20px 0 6px; }
 .more summary::-webkit-details-marker { display: none; }
 .more[open] summary { margin-bottom: 16px; }
 .foot a { color: inherit; }
+
+/* Dotted words that open a plain meaning. */
+.term { cursor: help; }
+.term, .term-demo { text-decoration: underline dotted var(--series-1); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.term:hover, .term[aria-expanded="true"] { color: var(--text-primary); }
+.term:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; border-radius: 2px; }
+.explain { position: absolute; pointer-events: auto; z-index: 11; max-width: min(300px, calc(100vw - 16px)); border-color: var(--series-1); font-size: 14px; line-height: 1.45; }
+
+.jump { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0 0 16px; font-size: 14px; }
+.jump a { color: var(--text-primary); text-decoration: underline; text-decoration-color: var(--text-secondary); text-underline-offset: 4px; padding: 4px 0; }
+.jump a:hover { text-decoration-color: var(--series-1); }
+.jump a:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }
+
+.baits { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px 32px; }
+.baits h3 { font-size: 17px; margin: 0; }
+.baits p { margin: 0; font-size: 14px; }
+.baits .aka { color: var(--text-secondary); font-size: 13px; margin-bottom: 8px; }
+.baits dl { margin: 10px 0 0; font-size: 14px; }
+.baits dt { font-weight: 600; margin-top: 8px; }
+.baits dd { margin: 0; color: var(--text-secondary); }
+.sample { display: grid; grid-template-columns: max-content 1fr; gap: 0 24px; margin: 10px 0 0; padding: 8px 14px; background: var(--page); border: 1px solid var(--border); border-radius: 8px; font-size: 14px; }
+.sample dt, .sample dd { padding: 5px 0; margin: 0; }
+.sample dt { font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.sample dd { color: var(--text-secondary); }
+@media (max-width: 900px) { .baits { grid-template-columns: 1fr; } }
+@media (max-width: 620px) { .sample { grid-template-columns: 1fr; } .sample dt { padding-bottom: 0; } .sample dd { padding-top: 0; } }
+.barlist .why { grid-column: 1 / -1; font-size: 12px; color: var(--text-secondary); margin-bottom: 2px; }
+#trail-table .toggle { margin: 10px 0; }
+.stack tr[hidden] { display: none; }
