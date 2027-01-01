@@ -770,3 +770,18 @@ def test_stolen_data_is_totalled_by_country():
     from stats.build_stats import tracker_countries
     rows = [{"seen_from": "France", "uses": 21}, {"seen_from": "France", "uses": 5}, {"seen_from": "Brazil"}, {"tracker": "email"}]
     assert tracker_countries(rows) == [{"label": "France", "n": 26, "hits": 2}, {"label": "Brazil", "n": 1, "hits": 1}]
+
+
+def test_ssh_program_names_follow_the_privacy_rules():
+    from stats.build_stats import Geo, SSHStats, defang
+    ssh, geo = SSHStats(), Geo(None, None)
+    def seen(version, *ips):
+        for ip in ips:
+            ssh.add({"event": "ssh_client", "version": version}, ip, None, geo)
+    seen("SSH-2.0-Go", "203.0.113.1", "203.0.113.2", "203.0.113.3")
+    seen("SSH-2.0-rare-tool", "203.0.113.1", "203.0.113.1", "203.0.113.2")
+    seen("MGLNDD_192.0.2.44_22", "203.0.113.1", "203.0.113.2", "203.0.113.3")
+    out = ssh.summary()["clients"]
+    assert [c["label"] for c in out] == ["SSH-2.0-Go", "MGLNDD_<ip>_22"]
+    assert "192.0.2" not in json.dumps(out) and all(c["ips"] >= 3 for c in out)
+    assert defang("x_192.0.2.44_22") == "x_192.0.2[.]44_22"

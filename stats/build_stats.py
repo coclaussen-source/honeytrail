@@ -39,6 +39,7 @@ MIN_IPS_PATH = 3
 MIN_IPS_CRED = 5
 MIN_IPS_COMMAND = 3
 MIN_IPS_CAMPAIGN = 3
+MIN_IPS_CLIENT = 3
 
 _RANDOM = [(re.compile(r"\b[0-9a-fA-F]{8,}\b"), "<hex>"), (re.compile(r"\d{4,}"), "<n>")]
 
@@ -108,13 +109,19 @@ class Campaigns:
         return out[:n]
 
 _URL = re.compile(r"(?i)\b(?:http|ftp|tftp)(s?)://([^/\s:'\"]+)")
-_IPV4 = re.compile(r"\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b")
+# Lookarounds, not \b: scanners write things like "MGLNDD_192.0.2.1_22", and "_" is a word character.
+_IPV4 = re.compile(r"(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?!\d|\.\d)")
 
 
 def defang(s):
     """Make attacker URLs and IPs unclickable before they go on a public page."""
     s = _URL.sub(lambda m: "hxxp" + m.group(1) + "://" + m.group(2).replace(".", "[.]"), s)
     return _IPV4.sub(r"\1.\2.\3[.]\4", s)
+
+
+def client_name(v):
+    """An SSH program's name for itself. Anyone can put anything in it, so any IP is taken out whole."""
+    return defang(safe(_IPV4.sub("<ip>", v), 60))
 
 
 def defang_host(h):
@@ -136,7 +143,7 @@ class SSHStats:
         self.pws, self.pw_ips, self.pw_plain = Counter(), defaultdict(set), {}
         self.downloads = self.uploads = self.tunnels = 0
         self.dl_hosts, self.dl_host_ips = Counter(), defaultdict(set)
-        self.clients = Counter()
+        self.clients, self.client_ips = Counter(), defaultdict(set)
         self.countries = Counter()
         self.country_names = {}
         self.login_rows = []   # (ts, ip, pw_hmac) for tracker matching
@@ -150,9 +157,10 @@ class SSHStats:
             self.countries[g["country"]] += 1
             self.country_names[g["country"]] = g["country_name"]
         elif ev == "ssh_client":
-            v = safe(e.get("version"), 60)
+            v = client_name(e.get("version") or "")
             if v:
                 self.clients[v] += 1
+                self.client_ips[v].add(ip)
         elif ev == "ssh_login":
             self.logins += 1
             self.logins_ok += 1 if e.get("success") else 0
@@ -197,7 +205,7 @@ class SSHStats:
             "top_commands": top(self.cmd, self.cmd_ips, MIN_IPS_COMMAND, label_fn=lambda c: defang(safe(c, 100))),
             "download_hosts": top(self.dl_hosts, self.dl_host_ips, MIN_IPS_COMMAND,
                                   label_fn=lambda h: defang_host(safe(h, 60))),
-            "clients": [{"label": k, "n": n} for k, n in self.clients.most_common(8)],
+            "clients": top(self.clients, self.client_ips, MIN_IPS_CLIENT, n=8),
             "countries": [{"code": c, "name": safe(self.country_names.get(c, c), 60), "n": n}
                           for c, n in self.countries.most_common(12)],
         }
