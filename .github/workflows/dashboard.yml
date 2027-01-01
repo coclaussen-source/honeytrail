@@ -7,7 +7,7 @@ on:
     branches: [main]
     paths: [dashboard/**]
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "7,22,37,52 * * * *"   # off the busy quarter hours, when GitHub skips the most runs
 permissions:
   id-token: write
   contents: read

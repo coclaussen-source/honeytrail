@@ -69,6 +69,12 @@ SSH_GOALS = [(label, re.compile(rx, re.I)) for label, rx in (
     ("Check what the machine is", r"\buname\b|/proc/cpuinfo|\bifconfig\b|\$OSTYPE|\bgetprop\b|\btop\s+-|\bnproc\b|\blscpu\b|/ip cloud print"),
 )]
 
+
+
+def ssh_goals(cmd):
+    return [label for label, rx in SSH_GOALS if rx.search(cmd)]
+
+
 # Records written before canary_actions existed hold the details as text.
 _EVENT_NAME = re.compile(r"['\"]eventName['\"]:\s*\[?\s*['\"](\w{1,64})['\"]")
 
