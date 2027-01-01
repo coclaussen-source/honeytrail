@@ -785,3 +785,11 @@ def test_ssh_program_names_follow_the_privacy_rules():
     assert [c["label"] for c in out] == ["SSH-2.0-Go", "MGLNDD_<ip>_22"]
     assert "192.0.2" not in json.dumps(out) and all(c["ips"] >= 3 for c in out)
     assert defang("x_192.0.2.44_22") == "x_192.0.2[.]44_22"
+
+
+def test_dashboard_ids_used_by_the_script_exist():
+    html = open("dashboard/index.html", encoding="utf-8").read()
+    js = open("dashboard/app.js", encoding="utf-8").read()
+    used = set(re.findall(r'(?:getElementById|ready|addCharts)\("([\w-]+)"', js))
+    assert used and not {i for i in used if f'id="{i}"' not in html}
+    assert "style=" not in html and "onclick" not in html, "the page's security policy blocks inline code"

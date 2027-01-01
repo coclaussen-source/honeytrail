@@ -23,7 +23,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <!-- Raise v when style.css or app.js changes, so no browser mixes old and new files. -->
 <meta name="color-scheme" content="dark">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 <div class="viz-root">
@@ -32,33 +32,72 @@
       <h1>Honeytrail</h1>
       <p class="mission">Give data thieves so many fake people that they can't trust what they steal. Then follow where it goes.</p>
       <p class="lede">When a real shop is hacked, its customers' details are often sold and used for scams. Honeytrail gives thieves a fake shop to rob instead. It looks easy to hack, but every customer, password and key inside is made up.</p>
-      <ul class="goals">
-        <li><strong>Flood them.</strong> Every stolen customer list holds up to 10,000 brand-new fake people, so thieves can waste time on people who don't exist.</li>
-        <li><strong>Follow them.</strong> Everything they take has a tracker hidden in it, so we can often see when and where it gets used.</li>
-        <li><strong>Share it.</strong> This page shows the live results, so anyone can see what can happen to data after it's stolen.</li>
-      </ul>
       <p class="byline">Built by <strong>Casey Claussen</strong>
         <a class="btn" href="https://github.com/coclaussen-source/honeytrail">See the code on GitHub</a>
         <a class="btn" href="https://www.linkedin.com/in/casey-claussen-561864188">Connect on LinkedIn</a></p>
     </div>
-    <p class="updated" id="updated">Loading…</p>
+    <p class="updated" id="updated">Getting the latest numbers</p>
   </header>
   <p class="banner" id="demo-banner" hidden>Demo data: these numbers are simulated to preview the layout. They are not real results.</p>
   <p class="banner" id="error-banner" hidden>Could not load the latest numbers.</p>
 
+  <section class="strip" id="strip" aria-label="Live results" aria-busy="true">
+    <div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div>
+  </section>
+
+  <ul class="goals">
+    <li><strong>Flood them.</strong> Every stolen customer list holds up to 10,000 brand-new fake people, so thieves can waste time on people who don't exist.</li>
+    <li><strong>Follow them.</strong> Everything they take has a tracker hidden in it, so we can often see when and where it gets used.</li>
+    <li><strong>Share it.</strong> This page shows the live results, so anyone can see what can happen to data after it's stolen.</li>
+  </ul>
+
   <nav class="jump" aria-label="Jump to a section">
+    <a href="#trail">Follow the stolen data</a>
     <a href="#bait">What's the bait?</a>
-    <a href="#trail">Where stolen data went</a>
     <a href="#who">Who they are</a>
     <a href="#how">How they attack</a>
     <a href="#ssh">The fake server</a>
   </nav>
 
-  <section class="card flood" id="flood" aria-label="Headline results"></section>
+  <section class="card" id="learned-card" aria-labelledby="learned-h">
+    <h2 id="learned-h" class="big">What we've learned so far</h2>
+    <ol class="learned" id="learned" aria-busy="true"><li class="skel"></li><li class="skel"></li><li class="skel"></li></ol>
+  </section>
+
+  <section class="card" id="trail" aria-labelledby="trail-h">
+    <div class="card-head"><h2 id="trail-h" class="big">Follow the stolen data</h2>
+      <p class="note">What thieves do, step by step. Each step counts something different, so the numbers don't have to shrink along the way.</p></div>
+    <ol class="loop" id="loop" aria-busy="true"><li class="skel"></li><li class="skel"></li><li class="skel"></li><li class="skel"></li></ol>
+    <p class="story" id="first-use"></p>
+    <div class="spotlight" id="spotlight" hidden></div>
+    <div class="charts-2" id="trail-charts" aria-busy="true"><div class="skel tall"></div><div class="skel tall"></div></div>
+    <div id="trail-table"></div>
+  </section>
 
   <section class="card" id="bait" aria-labelledby="bait-h">
-    <div class="card-head"><h2 id="bait-h" class="big">What are they stealing?</h2>
-      <p class="note">Three kinds of bait. All of it is fake. Tap any <span class="term-demo">dotted word</span> on this page to see what it means.</p></div>
+    <div class="card-head"><h2 id="bait-h" class="big">What's the bait?</h2>
+      <p class="note">This is the file thieves steal most: the settings file, where a website keeps its own passwords. Tap any <span class="term-demo">dotted word</span> on this page to see what it means.</p></div>
+    <div class="switch" role="group" aria-label="Choose a view of the settings file">
+      <button type="button" class="toggle" data-view="thief" aria-pressed="true">What the thief sees</button>
+      <button type="button" class="toggle" data-view="trap" aria-pressed="false">The hidden trap</button>
+    </div>
+    <div class="env" id="env" data-view="thief">
+      <p class="env-name">.env</p>
+      <dl>
+        <div><dt># database</dt></div>
+        <div class="trap t1"><dt>DB_PASSWORD=<b>wT7kQ2mZx9LcV4</b></dt><dd><strong>Trap 1: fake password.</strong> Every stolen copy gets its own. If someone tries it on our shop or server, we know which copy it came from.</dd></div>
+        <div><dt># email</dt></div>
+        <div class="trap t1"><dt>SMTP_PASSWORD=<b>pR8nY3hJd6SbF1</b></dt><dd><strong>Trap 1 again.</strong> Another password that exists only in this copy.</dd></div>
+        <div><dt># Amazon <span role="button" tabindex="0" class="term" data-term="cloud">cloud</span></dt></div>
+        <div class="trap t2"><dt>AWS_ACCESS_KEY_ID=<b>AKIAIOSFODNN7EXAMPLE</b></dt><dd><strong>Trap 2: silent alarm.</strong> This key opens nothing. Trying it tells us when, where from and what they wanted. It's the same in every copy, so it can't name the copy.</dd></div>
+        <div class="trap t2"><dt>AWS_SECRET_ACCESS_KEY=<b>wJalrXUtnFEMI/EXAMPLEKEY</b></dt><dd>The other half of the same fake key.</dd></div>
+        <div><dt># nightly customer export</dt></div>
+        <div class="trap t3"><dt>CUSTOMER_EXPORT_URL=<b>https://…/customer-export.csv</b></dt><dd><strong>Trap 3: fake people.</strong> The link works, and hands over a list of fake people made for that download. Mail sent to one of them shows which list was used.</dd></div>
+      </dl>
+    </div>
+    <p class="note">A shortened example. These values were made up for this page.</p>
+    <details class="drawer">
+      <summary class="btn">See all three kinds of bait</summary>
     <div class="baits">
       <article>
         <h3>The customer list</h3>
@@ -88,46 +127,32 @@
         </dl>
       </article>
     </div>
-    <h3>What a stolen settings file looks like</h3>
-    <p class="note">A shortened example. The dots stand in for the fake passwords.</p>
-    <dl class="sample">
-      <dt>DB_PASSWORD=••••••••</dt><dd>Password for the customer database</dd>
-      <dt>SMTP_PASSWORD=••••••••</dt><dd>Password for the shop's email</dd>
-      <dt>AWS_ACCESS_KEY_ID=AKIA••••••••</dt><dd>The Amazon key: the username half</dd>
-      <dt>AWS_SECRET_ACCESS_KEY=••••••••</dt><dd>The Amazon key: the password half</dd>
-      <dt>CUSTOMER_EXPORT_URL=https://…</dt><dd>Link to the customer list</dd>
-    </dl>
+    </details>
   </section>
 
-  <section class="card" id="learned-card" aria-labelledby="learned-h" hidden>
-    <h2 id="learned-h" class="big">What we've learned so far</h2>
-    <ol class="learned" id="learned"></ol>
-  </section>
+  <h2 class="part">Who they are</h2>
+  <section class="kpis" id="kpis" aria-label="Visitor numbers" aria-busy="true"><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div></section>
 
-  <section class="kpis" id="kpis" aria-label="Headline numbers"></section>
-
-  <section class="card" id="trail" aria-labelledby="trail-h">
-    <div class="card-head"><h2 id="trail-h" class="big">What happened to the stolen data?</h2>
-      <p class="note">When we catch a thief using something they stole, it shows up here.</p></div>
-    <p class="story" id="trail-story"></p>
-    <div class="charts-2" id="trail-charts"></div>
-    <div id="trail-table"></div>
-  </section>
-
-  <section class="grid-2" id="who"></section>
-
-  <section class="card">
+  <section class="card" id="who">
     <div class="card-head"><h2>Where requests come from</h2><p class="note">Locations are rounded to about 10 km. Many are <span role="button" tabindex="0" class="term" data-term="vpn">VPNs</span> and <span role="button" tabindex="0" class="term" data-term="server">rented servers</span>, so a dot usually isn't where a person sits.</p></div>
-    <div class="map-wrap" id="map"></div>
+    <div class="map-side">
+      <div class="map-wrap" id="map" aria-busy="true"><div class="skel map-skel"></div></div>
+      <div id="nets"></div>
+    </div>
   </section>
 
   <section class="card">
     <div class="card-head">
-      <h2><span role="button" tabindex="0" class="term" data-term="request">Requests</span> per hour</h2>
-      <button type="button" class="toggle" id="hourly-toggle" aria-pressed="false">Show table</button>
+      <h2><span role="button" tabindex="0" class="term" data-term="request">Requests</span> <span id="hourly-unit">per hour</span></h2>
+      <div class="switch" role="group" aria-label="Choose how the chart is shown">
+        <button type="button" class="toggle" id="range-week" aria-pressed="true">Last 7 days</button>
+        <button type="button" class="toggle" id="range-all" aria-pressed="false">Since launch</button>
+        <button type="button" class="toggle" id="hourly-toggle" aria-pressed="false">Show table</button>
+      </div>
     </div>
-    <div class="chart" id="hourly"></div>
+    <div class="chart" id="hourly" aria-busy="true"><div class="skel chart-skel"></div></div>
     <div class="table-view" id="hourly-table" hidden></div>
+    <p class="note" id="change-note"></p>
   </section>
 
   <section class="grid-2" id="how"></section>
@@ -138,7 +163,7 @@
       <div id="campaigns"></div>
     </div>
     <div class="card">
-      <div class="card-head"><h2>Did the fake people get spam?</h2><p class="note">Stolen addresses are compared with secret ones we never published. If the stolen ones get clearly more mail, thieves are probably using the list.</p></div>
+      <div class="card-head"><h2 id="spam">Did the fake people get spam?</h2><p class="note">Stolen addresses are compared with secret ones we never published. If the stolen ones get clearly more mail, thieves are probably using the list.</p></div>
       <div id="mail"></div>
     </div>
   </section>
@@ -149,11 +174,27 @@
       <p class="note">Besides the shop, there is a pretend computer to break into. <span role="button" tabindex="0" class="term" data-term="bot">Bots</span> log in over <span role="button" tabindex="0" class="term" data-term="ssh">SSH</span> and type commands, but nothing they type runs, and it can't download anything from the internet. It is built with Cowrie, a free honeypot tool.</p>
     </div>
     <div class="kpis" id="ssh-kpis"></div>
+    <div class="card" id="replay" aria-labelledby="replay-h">
+      <div class="card-head"><h3 id="replay-h">Watch what bots type</h3><p class="note" id="replay-note"></p></div>
+      <div id="replay-box"></div>
+    </div>
     <div class="grid-2" id="ssh-lists"></div>
   </section>
 
   <details class="more">
-    <summary class="btn">Show technical details</summary>
+    <summary class="btn">For researchers: technical details and downloads</summary>
+    <div class="card">
+      <div class="card-head"><h2>How it fits together</h2></div>
+      <div class="arch-scroll"><svg class="arch" viewBox="0 0 1000 300" role="img" aria-label="The fake shop, fake server, fake Amazon key and trap mailboxes all feed the stats builder, which removes IP addresses and applies the minimum counts. It writes one file, and GitHub Pages shows it on this page.">
+        <g class="wires"><path d="M230 38H300V150H350"/><path d="M230 113H300"/><path d="M230 188H300"/><path d="M230 263H300V150"/><path d="M590 150H640"/><path d="M780 150H830"/></g>
+        <g class="heads"><path d="M350 150l-10-6v12z"/><path d="M640 150l-10-6v12z"/><path d="M830 150l-10-6v12z"/></g>
+        <g class="boxes"><rect x="10" y="10" width="220" height="56" rx="8"/><rect x="10" y="85" width="220" height="56" rx="8"/><rect x="10" y="160" width="220" height="56" rx="8"/><rect x="10" y="235" width="220" height="56" rx="8"/><rect class="key" x="350" y="95" width="240" height="110" rx="8"/><rect x="640" y="115" width="140" height="70" rx="8"/><rect x="830" y="115" width="160" height="70" rx="8"/></g>
+        <g class="names"><text x="120" y="35">Fake shop</text><text x="120" y="110">Fake server (Cowrie)</text><text x="120" y="185">Fake Amazon key</text><text x="120" y="260">Trap mailboxes</text><text x="470" y="128">Stats builder</text><text x="710" y="145">One data file</text><text x="910" y="145">This page</text></g>
+        <g class="subs"><text x="120" y="54">pages, logins, downloads</text><text x="120" y="129">logins and commands</text><text x="120" y="204">Canarytokens alerts</text><text x="120" y="279">mail to fake people</text><text x="470" y="150">every 10 minutes</text><text x="470" y="169">takes out IP addresses,</text><text x="470" y="187">applies minimum counts</text><text x="710" y="165">stats.json</text><text x="910" y="165">GitHub Pages</text></g>
+      </svg></div>
+      <div class="card-head"><h3>Download the data</h3><p class="note">The same numbers this page shows, with no IP addresses. The JSON file has everything. The CSV has the totals and lists in one table.</p></div>
+      <p class="byline"><a class="btn" id="get-json" href="stats.json" download="honeytrail-stats.json">Download JSON</a> <button type="button" class="btn" id="get-csv">Download CSV</button></p>
+    </div>
     <div class="grid-2" id="more-lists"></div>
     <p class="note waiting" id="more-waiting"></p>
   </details>
@@ -167,6 +208,6 @@
   <div class="tooltip explain" id="explain" role="status" hidden></div>
   <div class="tooltip" id="tooltip" role="status" hidden></div>
 </div>
-<script src="app.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

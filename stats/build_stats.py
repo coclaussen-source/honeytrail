@@ -31,7 +31,8 @@ from honeytrail.config import load as load_config  # noqa: E402
 from honeytrail.datagen import Store  # noqa: E402
 from honeytrail.state import State  # noqa: E402
 from honeytrail import ssh_lists  # noqa: E402
-from stats.intent import Intent, wanted  # noqa: E402
+from stats.intent import Intent, ssh_goals, wanted  # noqa: E402
+from stats import story  # noqa: E402
 from stats.reputation import Reputation, summarize  # noqa: E402
 
 _CTRL = re.compile(r"[\x00-\x1f\x7f]")
@@ -61,6 +62,7 @@ class Campaigns:
         self.web = {}     # ip -> ordered distinct paths
         self.ssh = {}     # ip -> first commands
         self.first, self.last = {}, {}
+        self.bot_groups = 0
 
     def see(self, ip, ts):
         if ts:
@@ -106,7 +108,13 @@ class Campaigns:
                 "last_seen": max(lasts).strftime("%Y-%m-%d") if lasts else None,
             })
         out.sort(key=lambda c: (-c["ips"], -c["steps"]))
+        # Groups that only looked at the shop may be ordinary browsers, so they aren't called bots.
+        self.bot_groups = sum(1 for (kind, seq), ips in groups.items() if len(ips) >= MIN_IPS_CAMPAIGN
+                              and (kind != "web requests" or any(wanted(p, None) != "Looking at the shop" for p in seq)))
         return out[:n]
+
+# Changes to how things are counted, drawn as a line on the requests chart.
+CHANGES = [{"t": "2026-12-25T02:52:00Z", "id": "logins"}]
 
 _URL = re.compile(r"(?i)\b(?:http|ftp|tftp)(s?)://([^/\s:'\"]+)")
 # Lookarounds, not \b: scanners write things like "MGLNDD_192.0.2.1_22", and "_" is a word character.
@@ -147,6 +155,7 @@ class SSHStats:
         self.countries = Counter()
         self.country_names = {}
         self.login_rows = []   # (ts, ip, pw_hmac) for tracker matching
+        self.typed = defaultdict(list)   # ip -> commands in order
 
     def add(self, e, ip, ts, geo):
         ev = e.get("event")
@@ -178,6 +187,9 @@ class SSHStats:
         elif ev == "ssh_command":
             self.commands += 1
             self.sessions_with_commands.add(e.get("session"))
+            n = normalize(e.get("cmd") or "")
+            if n and len(self.typed[ip]) < 60 and self.typed[ip][-1:] != [n]:
+                self.typed[ip].append(n)
             c = " ".join((e.get("cmd") or "").split())[:100]
             if c:
                 self.cmd[c] += 1
@@ -211,7 +223,7 @@ class SSHStats:
         }
 
 
-def ssh_tracker_rows(ssh, cfg, state_path, dumps_state, geo):
+def ssh_tracker_rows(ssh, cfg, state_path, dumps_state, geo, uses=None):
     """Did anyone log in over SSH with a password they could only have got from us?
 
     * a secret planted in one particular download (high confidence: those are random);
@@ -248,6 +260,9 @@ def ssh_tracker_rows(ssh, cfg, state_path, dumps_state, geo):
             continue
         row["seen_from"] = geo.lookup(ip)["country_name"]
         rows.append(row)
+        if uses is not None and ts and row["confidence"] == "high":   # a guessed weak password proves nothing
+            uses.append({"ts": parse_ts(ts).timestamp(), "ip": ip, "tracker": row["tracker"],
+                         "dump_id": planted[h][1] if h in planted else None})
     return rows
 
 
@@ -475,6 +490,7 @@ def build(args, cfg):
     logins, login_ok = 0, 0
     uploads, pingbacks = 0, 0
     tracker_rows = []
+    story_uses = []
     key_uses = {}
     ssh = SSHStats()
     camps = Campaigns()
@@ -581,6 +597,8 @@ def build(args, cfg):
                 if ts:
                     row["hours_after_theft"] = round((ts - issued).total_seconds() / 3600, 1)
             tracker_rows.append(row)
+            if ip and ts and row["confidence"] == "high":
+                story_uses.append({"ts": ts.timestamp(), "ip": ip, "tracker": row["tracker"], "dump_id": e.get("dump_id")})
 
     flood = released(getattr(args, "access_log", None) or [], launch, mine)
     # Lists taken from the fake SSH server count the same way: once each.
@@ -594,16 +612,23 @@ def build(args, cfg):
         ssh_lists.record(State(args.state), Store(cfg), dumps_state, ssh_opened)
     mail = build_mail(args, cfg, dumps_state, geo)
     tracker_rows.extend(mail.pop("_tracker_rows"))
-    tracker_rows.extend(ssh_tracker_rows(ssh, cfg, args.state, dumps_state, geo))
+    tracker_rows.extend(ssh_tracker_rows(ssh, cfg, args.state, dumps_state, geo, story_uses))
     tracker_rows.extend(key_use_rows(key_uses, dumps_state, geo, intent))
     tracker_rows.sort(key=lambda r: r.get("ts") or "", reverse=True)
 
+    story_uses += [{"ts": first.timestamp(), "ip": ip, "tracker": "aws_canary_key_used", "n": n, "goals": intent.goals_for(ip)}
+                   for ip, (first, n) in key_uses.items()]
+    dumps_public = {k: d for k, d in dumps_state.items()
+                    if not is_ignored(d["ip"], mine) and not (launch and d["ts"] < launch.timestamp())}
+    chains = story.first_uses(story_uses, dumps_public)
+    known = {}
     reputation = {"checked": 0}
     key = os.environ.get("HT_ABUSEIPDB_KEY")
     cache = getattr(args, "abuseipdb_cache", None)
     if key and cache:
         rep = Reputation(cache, key)
-        reputation = summarize(rep.lookup_many([ip for ip, _ in activity.most_common()]))
+        known = rep.lookup_many([ip for ip, _ in activity.most_common()])
+        reputation = summarize(known)
 
     start = launch or first_seen
     first_attack_min = None
@@ -617,6 +642,7 @@ def build(args, cfg):
             k = (end - timedelta(hours=i)).strftime("%Y-%m-%dT%H:00Z")
             hours.append({"t": k, "n": hourly.get(k, 0)})
 
+    campaigns = camps.result(geo)
     return {
         "generated_at": now.isoformat(timespec="seconds").replace("+00:00", "Z"),
         "launch_at": start.isoformat(timespec="seconds").replace("+00:00", "Z") if start else None,
@@ -655,8 +681,13 @@ def build(args, cfg):
         "wanted": [{"label": a, "n": n, "ips": len(aim_ips[a])} for a, n in aims.most_common()],
         "intent": intent.result(),
         "mail": mail,
-        "ssh": ssh.summary(),
-        "campaigns": camps.result(geo),
+        "ssh": {**ssh.summary(), "replay": story.replay(ssh.typed, MIN_IPS_COMMAND, lambda c: defang(safe(c, 120)), ssh_goals)},
+        "campaigns": campaigns,
+        "bot_groups": camps.bot_groups,
+        "loop": story.loop(aim_ips, dumps_public, story_uses, mail.get("addresses_hit", {}).get("marker", 0), chains),
+        "incident": story.incident(chains, geo, lambda ip: (known.get(ip) or {}).get("usageType"),
+                                   lambda t: datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d")),
+        "changes": CHANGES,
         "reputation": reputation,
         "method": {
             "min_ips_to_publish_path": MIN_IPS_PATH,
