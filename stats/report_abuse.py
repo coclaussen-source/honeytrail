@@ -13,7 +13,9 @@ Fixed rules, no guessing. An IP is reported only if it did one of these:
     opening one file must never count);
   * guessed its way into the fake SSH server and typed a command with a clear goal.
 Never reported: the owner, known research scanners and search engines, IPs on
-AbuseIPDB's whitelist, and Tor exits and phone networks, which many people share.
+AbuseIPDB's whitelist, and Tor exits, phone networks and big VPNs, which many people share.
+A home connection that only used a stolen key is left alone too: thieves route that step
+through hijacked home internet, so the owner is probably another victim.
 
 Reports are public, so a comment holds only our own fixed words and counts. It
 never names the shop, the server or the bait, and never copies attacker text.
@@ -38,7 +40,7 @@ from stats.intent import ssh_goals, wanted  # noqa: E402
 from stats.reputation import open_db  # noqa: E402
 
 API = "https://api.abuseipdb.com/api/v2/"
-RULES = "1"            # raise this when the rules change, to get a new practice email
+RULES = "2"            # raise this when the rules change, to get a new practice email
 MIN_PROBES = 5
 DAY = 86400
 MAX_AGE = 55 * DAY     # AbuseIPDB refuses anything older than two months
@@ -51,6 +53,9 @@ RESEARCH = ("censys", "shodan", "shadowserver", "rapid7", "binaryedge", "paloalt
             "bitsight", "securitytrails", "caida", "zgrab", "internettl", "alphastrike", "google", "bing", "microsoft",
             "apple", "yandex", "baidu", "duckduckgo", "linkedin", "facebook", "archive.org", "letsencrypt",
             "thinkst", "canarytokens", "github")
+# One address here is many ordinary customers at once.
+SHARED_NETWORKS = ("cloudflare", "mullvad", "surfshark", "nordvpn", "protonvpn", "proton ag", "expressvpn", "starlink",
+                   "spacex", "private relay")
 # Companies that also rent servers to anyone: their name alone doesn't make an IP harmless.
 RENTS_SERVERS = ("googleusercontent.com", "cloudapp", "google cloud", "azure")
 
@@ -117,7 +122,7 @@ def judge(s):
         cats |= {15, 21}
         times.append(s.stole)
     if s.got_in and s.goals:
-        tries = f" after {s.failed} failed tries" if s.failed else ""
+        tries = f" after {s.failed} failed {'try' if s.failed == 1 else 'tries'}" if s.failed else ""
         what.append(f"SSH (TCP 22): logged in with a guessed password{tries} and ran {s.ran} "
                     f"command{'s' if s.ran != 1 else ''}. Likely goals: {'; '.join(sorted(s.goals)).lower()}.")
         cats |= {15, 18, 22}
@@ -138,7 +143,7 @@ def call(method, endpoint, key, **params):
         return json.load(r)["data"]
 
 
-def leave_alone(check):
+def leave_alone(check, only_used=False):
     """Why an IP must not be reported, or None."""
     if check.get("isWhitelisted"):
         return "on AbuseIPDB's whitelist"
@@ -149,6 +154,10 @@ def leave_alone(check):
     names = " ".join([check.get("domain") or "", check.get("isp") or "", *(check.get("hostnames") or [])]).lower()
     if any(r in names for r in RESEARCH) and not any(r in names for r in RENTS_SERVERS):
         return "known scanner or big company"
+    if any(r in names for r in SHARED_NETWORKS):
+        return "VPN or satellite network, shared by many people"
+    if only_used and check.get("usageType") != "Data Center/Web Hosting/Transit":
+        return "home connection that only used a stolen key, probably hijacked"
     return None
 
 
@@ -187,7 +196,7 @@ def run(db, seen, key, send, api=call, now=None):
         used += 1
         db.execute("INSERT INTO calls VALUES (?)", (now,))
         db.commit()
-        why = leave_alone(check)
+        why = leave_alone(check, cats == [15])
         if why:
             skipped.append((ip, why))
             continue

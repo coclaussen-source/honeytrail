@@ -71,11 +71,13 @@ def test_comments_never_give_the_trap_away():
 
 def test_who_is_left_alone():
     assert ra.leave_alone(OK) is None
-    for extra in ({"isWhitelisted": True}, {"isTor": True}, {"usageType": "Mobile ISP"}, {"domain": "censys.io"},
+    for extra in ({"isWhitelisted": True}, {"isTor": True}, {"usageType": "Mobile ISP"}, {"isp": "Cloudflare, Inc."}, {"isp": "STARLINK"}, {"domain": "censys.io"},
                   {"hostnames": ["scan-01.shodan.io"]}, {"domain": "google.com", "isp": "Google LLC"}):
         assert ra.leave_alone({**OK, **extra}), extra
     assert ra.leave_alone({**OK, "isp": "Google LLC", "domain": "google.com",
                            "hostnames": ["1.2.3.4.bc.googleusercontent.com"]}) is None, "anyone can rent these"
+    home = {**OK, "usageType": "Fixed Line ISP"}
+    assert ra.leave_alone(home, only_used=True) and ra.leave_alone(home) is None and ra.leave_alone(OK, only_used=True) is None
 
 
 def test_practice_sends_no_reports_and_send_files_one_a_day(tmp_path):
