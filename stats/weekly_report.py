@@ -72,6 +72,10 @@ def build_report(s, now=None):
     if rep.get("checked"):
         lines += ["", f"AbuseIPDB: {rep['checked']} visiting IPs checked, {rep['pct_already_reported']}% already "
                       f"reported, {rep['pct_unknown']}% unknown to AbuseIPDB."]
+    sent = s.get("reports")
+    if sent:
+        lines.append(f"Reported by us to AbuseIPDB: {n(sent['ips'])} attacking IPs, {n(sent['new_ips'])} not reported by "
+                     "anyone in the year before.")
     tech = s.get("techniques") or []
     if tech:
         lines += ["", "Top attack techniques (MITRE ATT&CK):"]

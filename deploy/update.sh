@@ -24,6 +24,7 @@ for unit in honeytrail.service honeytrail-stats.service honeytrail-stats.timer \
             honeytrail-archive.service honeytrail-archive.timer \
             honeytrail-geoip.service honeytrail-geoip.timer \
             honeytrail-report.service honeytrail-report.timer \
+            honeytrail-abuse.service honeytrail-abuse.timer \
             honeytrail-cert.service honeytrail-cert.timer; do
   install -m 644 $APP/deploy/systemd/$unit /etc/systemd/system/$unit
 done
@@ -35,6 +36,9 @@ systemctl enable honeytrail-cowrie honeytrail-report.timer
 systemctl start honeytrail-stats || echo "stats run failed; the timer will try again"
 systemctl restart honeytrail-cowrie
 systemctl start honeytrail-report.timer
+systemctl enable --now honeytrail-abuse.timer
+# In practice mode this emails the list once; after that it does nothing.
+systemctl start --no-block honeytrail-abuse.service
 nginx -t && systemctl reload nginx
 systemctl enable --now honeytrail-cert.timer
 CWA=/opt/aws/amazon-cloudwatch-agent

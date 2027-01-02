@@ -103,10 +103,11 @@ Raw logs are archived write-once so the published numbers can be checked against
 ## Publication rules
 
 * The owner's own visits, listed in the private setting `/honeytrail/ignore_ips`, are left out of every number.
-* IP addresses are never published, only country, city (rounded to about 10 km) and network owner.
+* IP addresses are never shown on the dashboard, only country, city (rounded to about 10 km) and network owner.
 * A path, SSH command, download host or campaign appears only once 3 different IPs did it; a username or password only once 5 did.
 * URLs and IPs inside attacker commands are defanged (`hxxp://`, `1.2.3[.]4`) so the page never links to malware.
 * AbuseIPDB results are published only as totals (share already reported, network types), never per IP. Lookups are cached for a week and capped under the free plan's daily limit.
+* `stats/report_abuse.py` reports the clearest attackers to AbuseIPDB, where the IP becomes public. Fixed rules, no model: the IP used a planted password or key; or it took a file and hunted for at least 5 secret files or security holes; or it guessed its way into the fake SSH server and typed a command with a clear goal. Research scanners, search engines, whitelisted IPs, Tor exits and phone networks are left out. At most one report per IP per day. Comments use fixed wording and never name the shop, the server or the bait. `--retract IP` takes our reports back.
 * ATT&CK labels are written as best-effort; the mapping rules are in `honeytrail/attack.py`.
 
 ## Limitations (stated up front)

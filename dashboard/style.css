@@ -148,7 +148,7 @@ h3 { font-size: 15px; font-weight: 600; margin: 20px 0 6px; }
 .s5 { stroke: var(--series-5); } .swatch.s5 { background: var(--series-5); }
 .s6 { stroke: var(--series-6); } .swatch.s6 { background: var(--series-6); }
 .mission { font-size: 20px; line-height: 1.4; font-weight: 600; margin: 0 0 8px; max-width: 760px; }
-.goals { margin: 4px 0 16px; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 28px; font-size: 14px; color: var(--text-secondary); }
+.goals { margin: 4px 0 16px; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px 28px; font-size: 14px; color: var(--text-secondary); }
 .goals li { margin: 0; }
 @media (max-width: 900px) { .goals { grid-template-columns: 1fr; } }
 .goals strong { color: var(--text-primary); }

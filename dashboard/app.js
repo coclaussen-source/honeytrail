@@ -451,6 +451,16 @@ function groupBy(rows, name) {
   return [...m].map(([label, n]) => ({ label, n })).sort((a, b) => b.n - a.n);
 }
 
+// Shown only once we have really reported someone.
+function reported(s, root) {
+  const r = s.reports;
+  if (!r || !r.ips) return;
+  for (const id of ["goal-report", "reports-method"]) document.getElementById(id).hidden = false;
+  const row = el("div", { class: "meter-row" });
+  row.append(el("span", {}, "Attackers we reported to AbuseIPDB"), el("strong", {}, fmt.format(r.ips)));
+  root.append(row, el("p", { class: "note" }, (r.new_ips ? fmt.format(r.new_ips) + " of them hadn't been reported by anyone in the year before. " : "") + "How it hurts them: each report adds to an IP's public abuse score. Websites and firewalls that check it can lock out high scores, so that IP becomes less useful for attacks."));
+}
+
 // One bar split by kind of connection, beside the map.
 function nets(s) {
   const root = document.getElementById("nets"), r = s.reputation || {};
@@ -473,6 +483,7 @@ function nets(s) {
     track.appendChild(fill); known.appendChild(track);
     root.append(bar, list, rich(el("p", { class: "note" }), "[[server|Rented servers]] usually mean [[bot|bots]], not people at home. Some of these are [[vpn|VPNs]], but we can't tell which."),
       known, el("p", { class: "note" }, fmt.format(r.checked) + " IPs checked, including the fake server's. Includes harmless crawlers."));
+    reported(s, root);
   }
 }
 
@@ -790,6 +801,7 @@ function toCsv(s) {
   add("amazon_key_goals", (s.intent || {}).aws_key, label, r => r.uses); add("stolen_data_used_by_country", (s.trackers || {}).by_country, label);
   add("groups_acting_alike", s.campaigns, label, r => r.ips);
   for (const k of ["top_commands", "top_usernames", "top_passwords", "download_hosts", "clients"]) add("ssh_" + k, x[k], label);
+  if (s.reports) add("reported_to_abuseipdb", [{ label: "IPs reported", n: s.reports.ips }, { label: "New to AbuseIPDB", n: s.reports.new_ips }], label);
   add("connection_types", (s.reputation || {}).usage_types, label);
   return rows.map(r => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }

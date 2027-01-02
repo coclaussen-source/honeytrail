@@ -15,15 +15,29 @@ API = "https://api.abuseipdb.com/api/v2/check"
 TTL = 7 * 86400
 
 
+def open_db(path):
+    """One private SQLite file: cached lookups, calls made today, and the reports we filed."""
+    db = sqlite3.connect(path, timeout=300)   # the other job can hold the file while it waits on the network
+    db.execute("CREATE TABLE IF NOT EXISTS rep (ip TEXT PRIMARY KEY, ts REAL, data TEXT)")
+    db.execute("CREATE TABLE IF NOT EXISTS calls (ts REAL)")
+    db.execute("CREATE TABLE IF NOT EXISTS reports (ip TEXT, event_ts REAL, sent_at REAL, was_new INTEGER)")
+    return db
+
+
+def report_totals(db):
+    """How many IPs we reported, and how many nobody had reported in the year before. None until the first one."""
+    ips, new, last = db.execute("SELECT COUNT(DISTINCT ip), COUNT(DISTINCT CASE WHEN was_new THEN ip END), MAX(sent_at) "
+                                "FROM reports").fetchone()
+    return {"ips": ips, "new_ips": new, "last_day": time.strftime("%Y-%m-%d", time.gmtime(last))} if ips else None
+
+
 class Reputation:
     def __init__(self, cache_path, api_key, max_new_per_run=40, daily_cap=900, fetch=None):
         self.key = api_key
         self.max_new = max_new_per_run
         self.daily_cap = daily_cap
         self.fetch = fetch or self._fetch
-        self.db = sqlite3.connect(cache_path)
-        self.db.execute("CREATE TABLE IF NOT EXISTS rep (ip TEXT PRIMARY KEY, ts REAL, data TEXT)")
-        self.db.execute("CREATE TABLE IF NOT EXISTS calls (ts REAL)")
+        self.db = open_db(cache_path)
 
     def _fetch(self, ip):
         q = urllib.parse.urlencode({"ipAddress": ip, "maxAgeInDays": 90})

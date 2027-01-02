@@ -105,6 +105,7 @@ stats = {
                    "tor_exits": 6, "usage_types": [{"label": "Data Center/Web Hosting/Transit", "n": 590},
                                                    {"label": "Fixed Line ISP", "n": 160}, {"label": "Mobile ISP", "n": 41},
                                                    {"label": "Unknown", "n": 69}]},
+    "reports": {"ips": 212, "new_ips": 31, "last_day": "2026-12-21"},
     "ssh": {"connections": 48210, "unique_ips": 2140, "login_attempts": 61870, "fake_logins_succeeded": 9120,
             "sessions_with_commands": 3380, "commands": 21455, "download_attempts": 612, "file_uploads": 41,
             "tunnel_requests": 0,
