@@ -1,5 +1,5 @@
 [Unit]
-Description=Report the clearest attackers to AbuseIPDB (practice mode only emails the list)
+Description=Report the clearest attackers to AbuseIPDB
 After=honeytrail-stats.service
 
 [Service]
@@ -8,7 +8,7 @@ EnvironmentFile=/etc/honeytrail/env
 EnvironmentFile=/etc/honeytrail/infra
 ExecStart=/bin/bash -c 'AWS_DEFAULT_REGION=$HT_REGION /opt/honeytrail/.venv/bin/python /opt/honeytrail/stats/report_abuse.py \
   --events "/var/log/honeytrail/events.jsonl*" "/var/log/honeytrail-ssh/ssh.jsonl*" "/var/lib/honeytrail-stats/backfill/*.jsonl" \
-  --state /var/lib/honeytrail/state.sqlite3 --cache /var/lib/honeytrail-stats/abuseipdb.sqlite3 --mode practice'
+  --state /var/lib/honeytrail/state.sqlite3 --cache /var/lib/honeytrail-stats/abuseipdb.sqlite3 --mode send'
 Nice=10
 MemoryMax=300M
 ProtectSystem=strict

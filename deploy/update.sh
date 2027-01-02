@@ -37,7 +37,7 @@ systemctl start honeytrail-stats || echo "stats run failed; the timer will try a
 systemctl restart honeytrail-cowrie
 systemctl start honeytrail-report.timer
 systemctl enable --now honeytrail-abuse.timer
-# In practice mode this emails the list once; after that it does nothing.
+# Safe to run on every update: an attack already reported is never reported twice.
 systemctl start --no-block honeytrail-abuse.service
 nginx -t && systemctl reload nginx
 systemctl enable --now honeytrail-cert.timer
