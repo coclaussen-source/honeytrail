@@ -33,7 +33,7 @@ from honeytrail.state import State  # noqa: E402
 from honeytrail import ssh_lists  # noqa: E402
 from stats.intent import Intent, ssh_goals, wanted  # noqa: E402
 from stats import story  # noqa: E402
-from stats.reputation import Reputation, summarize  # noqa: E402
+from stats.reputation import Reputation, report_totals, summarize  # noqa: E402
 
 _CTRL = re.compile(r"[\x00-\x1f\x7f]")
 MIN_IPS_PATH = 3
@@ -622,13 +622,14 @@ def build(args, cfg):
                     if not is_ignored(d["ip"], mine) and not (launch and d["ts"] < launch.timestamp())}
     chains = story.first_uses(story_uses, dumps_public)
     known = {}
-    reputation = {"checked": 0}
+    reputation, reports = {"checked": 0}, None
     key = os.environ.get("HT_ABUSEIPDB_KEY")
     cache = getattr(args, "abuseipdb_cache", None)
     if key and cache:
         rep = Reputation(cache, key)
         known = rep.lookup_many([ip for ip, _ in activity.most_common()])
         reputation = summarize(known)
+        reports = report_totals(rep.db)
 
     start = launch or first_seen
     first_attack_min = None
@@ -689,6 +690,7 @@ def build(args, cfg):
                                    lambda t: datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d")),
         "changes": CHANGES,
         "reputation": reputation,
+        "reports": reports,
         "method": {
             "min_ips_to_publish_path": MIN_IPS_PATH,
             "min_ips_to_publish_credential": MIN_IPS_CRED,

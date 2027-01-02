@@ -63,7 +63,7 @@ Details and limitations are in [DESIGN.md](DESIGN.md). Every safety claim above 
 
 ```
 honeytrail/       fake WordPress app, data generator, trackers, ATT&CK tagging, Cowrie output plugin
-stats/            build_stats.py (public stats, campaigns), reputation.py (AbuseIPDB), weekly_report.py, make_demo.py
+stats/            build_stats.py (public stats, campaigns), reputation.py (AbuseIPDB lookups), report_abuse.py (AbuseIPDB reports), weekly_report.py, make_demo.py
 dashboard/        static GitHub Pages dashboard (no innerHTML, strict CSP)
 infra/            CloudFormation: VPC, EC2, IAM, CloudWatch, SES, Lambda, S3, budget, GitHub OIDC
 deploy/           bootstrap, systemd sandbox, nginx, nftables, Cowrie config, CloudWatch agent, log archive

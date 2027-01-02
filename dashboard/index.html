@@ -23,7 +23,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <!-- Raise v when style.css or app.js changes, so no browser mixes old and new files. -->
 <meta name="color-scheme" content="dark">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <div class="viz-root">
@@ -49,6 +49,7 @@
     <li><strong>Flood them.</strong> Every stolen customer list holds up to 10,000 brand-new fake people, so thieves can waste time on people who don't exist.</li>
     <li><strong>Follow them.</strong> Everything they take has a tracker hidden in it, so we can often see when and where it gets used.</li>
     <li><strong>Share it.</strong> This page shows the live results, so anyone can see what can happen to data after it's stolen.</li>
+    <li id="goal-report" hidden><strong>Report them.</strong> The clearest attackers get flagged on AbuseIPDB, a public list of bad IPs. As reports add up, websites and firewalls that use it can block them.</li>
   </ul>
 
   <nav class="jump" aria-label="Jump to a section">
@@ -201,13 +202,13 @@
 
   <footer class="foot">
     <p>Inspired by Sogen Handa's art piece <em>leakrash #2611</em>, a weak WordPress site filled with 600 million fake records to make stolen data worth less. Honeytrail is a separate project that measures whether data like that gets used.</p>
-    <p>How this is counted: IP addresses are never published. A page path appears only after at least <span id="m-path">3</span> different IPs requested it; a username or password only after <span id="m-cred">5</span>; an SSH command or download host only after <span id="m-cmd">3</span>, and the same goes for the name of an SSH program. Since the evening of December 24, 2026 (US Eastern), the shop counts kinds of remote login attempts it used to miss, so login attempts before and after that can't be compared directly. Web addresses and IPs inside commands are made unclickable (hxxp, [.]). Passwords appear only if they are on a common-password list or were planted by the honeypot. &quot;What visitors were after&quot; and similar charts use fixed labels, so they can include something only one IP did. They show what an action is commonly used for, not proof of a motive. Attack labels use MITRE ATT&amp;CK and are best-effort.</p>
+    <p>How this is counted: This page never shows IP addresses. <span id="reports-method" hidden>We report an attacker's IP to AbuseIPDB, which makes it public there, only if it used stolen login details, took private files while hunting for more, or broke into the fake server and typed commands. Known research scanners, phone networks and Tor are left out. Being reported isn't a ban, and some IPs belong to people whose own computers were hacked. </span>A page path appears only after at least <span id="m-path">3</span> different IPs requested it; a username or password only after <span id="m-cred">5</span>; an SSH command or download host only after <span id="m-cmd">3</span>, and the same goes for the name of an SSH program. Since the evening of December 24, 2026 (US Eastern), the shop counts kinds of remote login attempts it used to miss, so login attempts before and after that can't be compared directly. Web addresses and IPs inside commands are made unclickable (hxxp, [.]). Passwords appear only if they are on a common-password list or were planted by the honeypot. &quot;What visitors were after&quot; and similar charts use fixed labels, so they can include something only one IP did. They show what an action is commonly used for, not proof of a motive. Attack labels use MITRE ATT&amp;CK and are best-effort.</p>
     <p>All data on the honeypot is fabricated. Email addresses use domains owned by this project, phone numbers use the 555-01XX range reserved for fiction, and there are no SSNs or card numbers.</p>
     <p>This product includes GeoLite2 data created by MaxMind, available from <a href="https://www.maxmind.com">https://www.maxmind.com</a>.</p>
   </footer>
   <div class="tooltip explain" id="explain" role="status" hidden></div>
   <div class="tooltip" id="tooltip" role="status" hidden></div>
 </div>
-<script src="app.js?v=6"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>
